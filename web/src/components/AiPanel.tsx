@@ -3,7 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import * as api from "../api.ts";
 import { REWRITE_MODES } from "../api.ts";
 import type { AiConfig, AiMode } from "../api.ts";
-import AiSettingsModal from "./AiSettingsModal.tsx";
+import ProviderSettings from "./ProviderSettings.tsx";
 import { aiAnnouncement } from "../lib/announce.ts";
 
 type Props = {
@@ -217,7 +217,7 @@ export default function AiPanel({
           type="button"
           className="link-btn"
           onClick={() => setSettingsOpen(true)}
-          title="AI 设置"
+          title="AI 服务商设置（和 AI 对话页同一套）"
         >
           设置
         </button>
@@ -236,13 +236,19 @@ export default function AiPanel({
 
       {!configLoading && !configError ? (
         configured ? (
-          <p className="ai__state ai__state--dim">
+          <button
+            type="button"
+            className="ai__state ai__state--dim ai__state--link"
+            onClick={() => setSettingsOpen(true)}
+            title="右栏 AI、按模板规整和 AI 对话页都用这个服务商；点这里换"
+          >
+            {config?.provider ? `${config.provider} · ` : ""}
             {config?.model || "已配置"}
-            {config?.maxTokens ? ` · maxTokens ${config.maxTokens}` : ""}
-          </p>
+            {config?.maxTokens ? ` · 最多输出 ${config.maxTokens}` : ""}
+          </button>
         ) : (
           <button type="button" className="ai__unconfigured" onClick={() => setSettingsOpen(true)}>
-            AI 未配置：点这里填 key
+            AI 未配置：点这里选服务商、填 Key
           </button>
         )
       ) : null}
@@ -392,22 +398,13 @@ export default function AiPanel({
         </div>
       ) : null}
 
-      <AiSettingsModal
+      {/* ai-001：和 AI 对话页同一套服务商设置（以前是单独的「AI 网关」设置） */}
+      <ProviderSettings
         open={settingsOpen}
-        config={config ?? {
-          baseUrl: "",
-          model: "",
-          apiKeyMasked: "",
-          maxTokens: 2048,
-          temperature: 0.4,
-          configured: false,
-        }}
-        available={available}
         onClose={() => setSettingsOpen(false)}
-        onSaved={(saved) => {
-          setConfig(saved);
+        onSaved={() => {
           setAvailable(true);
-          setConfigError(null);
+          void loadConfig();
         }}
       />
     </section>

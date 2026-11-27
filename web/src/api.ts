@@ -125,6 +125,8 @@ export type AiMode =
 export const REWRITE_MODES: ReadonlySet<AiMode> = new Set<AiMode>(["polish", "shorten", "tidy", "rewrite"]);
 
 export type AiConfig = {
+  /** 当前服务商的名字（ai-001：右栏 AI 用的就是它） */
+  provider?: string;
   baseUrl: string;
   model: string;
   apiKeyMasked: string;

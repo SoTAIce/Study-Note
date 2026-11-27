@@ -5,7 +5,8 @@
  * 前端先给人看差异，点「应用」才走整篇替换保存（存历史版本，可撤销）。
  * 纯逻辑在 web/src/lib/arrange.ts（前后端共用、单测覆盖）。
  */
-import { AiEmptyError, loadAiConfig, streamAi, type AiConfig } from "./ai.ts";
+import { AiEmptyError } from "./ai.ts";
+import { loadActiveAi, streamActiveAi, type ActiveAi } from "./ai-runtime.ts";
 import { readTemplates } from "./templates.ts";
 import {
   ArrangeError,
@@ -66,15 +67,15 @@ export async function arrangeNote(input: ArrangeInput): Promise<ArrangeResult & 
   const blocks = splitBlocks(note.body, template);
   if (blocks.length === 0) throw new ArrangeHttpError(400, "EMPTY", "正文里除了模板骨架没有别的内容，没有可规整的");
 
-  const cfg = loadAiConfig(input.dataDir);
+  const cfg = loadActiveAi(input.dataDir);
   if (!cfg) {
-    throw new ArrangeHttpError(503, "AI_UNCONFIGURED", "AI 未配置：请在设置里填 baseUrl / model / apiKey");
+    throw new ArrangeHttpError(503, "AI_UNCONFIGURED", "AI 未配置：请在 AI 服务商设置里填地址、API Key 和模型");
   }
-  const callCfg: AiConfig = { ...cfg, temperature: Math.min(cfg.temperature, 0.2), maxTokens: Math.max(cfg.maxTokens, ARRANGE_MIN_TOKENS) };
+  const callCfg: ActiveAi = { ...cfg, temperature: Math.min(cfg.temperature, 0.2), maxTokens: Math.max(cfg.maxTokens, ARRANGE_MIN_TOKENS) };
 
   let reply = "";
   try {
-    for await (const delta of streamAi(callCfg, arrangeMessages(template, blocks, note.title), input.fetchImpl, input.signal)) {
+    for await (const delta of streamActiveAi(callCfg, arrangeMessages(template, blocks, note.title), input.fetchImpl, input.signal)) {
       reply += delta;
     }
   } catch (err) {

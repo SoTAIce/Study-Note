@@ -8,7 +8,8 @@
  * **不写盘**：只产出模板，前端预览、人确认后加入列表，点「保存」才写进 templates.json。
  * 纯逻辑（截断、消息、解析与校验）在 web/src/lib/template-gen.ts。
  */
-import { AiEmptyError, loadAiConfig, streamAi, type AiConfig } from "./ai.ts";
+import { AiEmptyError } from "./ai.ts";
+import { loadActiveAi, streamActiveAi, type ActiveAi } from "./ai-runtime.ts";
 import { readTemplates } from "./templates.ts";
 import {
   GEN_MAX_DESCRIPTION,
@@ -86,13 +87,13 @@ export async function generateTemplate(
   input: TemplateGenInput,
 ): Promise<{ template: NoteTemplate; truncated: string[]; callId: number | null }> {
   const { request, truncated } = buildRequest(input);
-  const cfg = loadAiConfig(input.dataDir);
-  if (!cfg) throw new TemplateGenHttpError(503, "AI_UNCONFIGURED", "AI 未配置：请在设置里填 baseUrl / model / apiKey");
-  const callCfg: AiConfig = { ...cfg, maxTokens: Math.max(cfg.maxTokens, GEN_MIN_TOKENS) };
+  const cfg = loadActiveAi(input.dataDir);
+  if (!cfg) throw new TemplateGenHttpError(503, "AI_UNCONFIGURED", "AI 未配置：请在 AI 服务商设置里填地址、API Key 和模型");
+  const callCfg: ActiveAi = { ...cfg, maxTokens: Math.max(cfg.maxTokens, GEN_MIN_TOKENS) };
 
   let reply = "";
   try {
-    for await (const delta of streamAi(callCfg, templateGenMessages(request), input.fetchImpl, input.signal)) {
+    for await (const delta of streamActiveAi(callCfg, templateGenMessages(request), input.fetchImpl, input.signal)) {
       reply += delta;
     }
   } catch (err) {

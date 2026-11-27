@@ -28,6 +28,7 @@ import { executePlan, undoPlan } from "./agent-exec.ts";
 import { runTurn, type StreamTurn } from "./agent.ts";
 import { createTools } from "./agent-tools.ts";
 import { readSection, patchSection, secretStatus } from "./config.ts";
+import { loadActiveAi, streamActiveAi } from "./ai-runtime.ts";
 import { createGroup, deleteGroup, GroupsHttpError, groupsOverview, renameGroup } from "./groups-api.ts";
 import { groupFilterSql, upsertGroup, validateGroupName } from "./groups.ts";
 import { loadProviders, maskProviders, runtimeOf, saveProviders, streamTurn } from "./providers/index.ts";
@@ -894,7 +895,9 @@ export function createApi(deps: ApiDeps) {
 
       if (route[0] === "config" && route.length === 1) {
         if (method === "GET") {
-          sendJson(res, 200, maskConfig(loadAiConfig(dataDir)));
+          // ai-001：右栏 AI 等用的是当前服务商，这里回报的也是它
+          const active = loadActiveAi(dataDir);
+          sendJson(res, 200, { ...maskConfig(active), provider: active?.label ?? "" });
           return true;
         }
         if (method === "PUT") {
@@ -906,6 +909,23 @@ export function createApi(deps: ApiDeps) {
           if (typeof payload.temperature === "number") patch.temperature = payload.temperature;
           if (typeof payload.maxTokens === "number") patch.maxTokens = Math.max(256, Math.floor(payload.maxTokens));
           const saved = saveAiConfig(dataDir, patch);
+          // ai-001：已经保存过服务商时，旧接口改的是当前服务商，否则改了也不生效
+          const section = readSection<{ items?: unknown[] }>(dataDir, "providers");
+          if (Array.isArray(section.items) && section.items.length > 0) {
+            const current = loadProviders(dataDir);
+            saveProviders(dataDir, {
+              items: current.items.map((item) =>
+                item.id === current.activeId
+                  ? {
+                      ...item,
+                      apiKey: patch.apiKey ?? "",
+                      ...(patch.baseUrl ? { baseUrl: patch.baseUrl } : {}),
+                      ...(patch.model ? { defaultModel: patch.model, models: item.models.includes(patch.model) ? item.models : [patch.model, ...item.models] } : {}),
+                    }
+                  : { ...item, apiKey: "" },
+              ),
+            });
+          }
           sendJson(res, 200, maskConfig(saved));
           return true;
         }
@@ -1007,10 +1027,10 @@ export function createApi(deps: ApiDeps) {
       if (route[0] === "ai" && route.length === 2 && method === "POST") {
         const mode = route[1] as AiMode;
         if (!AI_MODES.includes(mode)) throw new HttpError(404, `未知的 AI 动作：${mode}`);
-        const cfg = loadAiConfig(dataDir);
+        const cfg = loadActiveAi(dataDir);
         if (!cfg) {
           sendJson(res, 503, {
-            error: "AI 未配置：请在设置里填 baseUrl / model / apiKey",
+            error: "AI 未配置：请在 AI 服务商设置里填地址、API Key 和模型",
             code: "AI_UNCONFIGURED",
           });
           return true;
@@ -1064,7 +1084,7 @@ export function createApi(deps: ApiDeps) {
         res.on("close", onClose);
         let output = "";
         try {
-          for await (const delta of streamAi(callCfg, messages, deps.aiFetch, controller.signal)) {
+          for await (const delta of streamActiveAi(callCfg, messages, deps.aiFetch, controller.signal)) {
             output += delta;
             res.write(`data: ${JSON.stringify({ delta })}\n\n`);
           }

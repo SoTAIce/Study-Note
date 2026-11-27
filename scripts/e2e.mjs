@@ -2188,6 +2188,95 @@ try {
     await page.locator(".note-row").first().waitFor({ timeout: 5000 });
   });
 
+  await step("AI 整理（ai-001）：对话页里 AI 用局部修改提计划，卡片说清改了什么，执行后只动那一处并加上标签，可撤销；右栏显示当前服务商", async () => {
+    const body = "第一行正文。\n\n## 小节\n\n- 要点甲\n- 要点乙\n";
+    const created = await page.evaluate(async (text) => {
+      const res = await fetch("/api/notes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "AI 局部修改", body: text }),
+      });
+      return res.json();
+    }, body);
+    const rel = created.relPath;
+    const file = path.join(notesDir, rel);
+    const before = fs.readFileSync(file, "utf8");
+
+    // 本地假模型（OpenAI 兼容、带工具调用）：第一轮读笔记，第二轮提一个 edit 计划
+    const seenTools = [];
+    const stub = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        const request = JSON.parse(raw);
+        seenTools.push((request.tools ?? []).map((tool) => tool.function.name));
+        const hasToolResult = request.messages.some((msg) => msg.role === "tool");
+        const call = hasToolResult
+          ? {
+              name: "propose_plan",
+              args: {
+                summary: "给开头加一个双链，补上标签",
+                ops: [{ kind: "edit", path: rel, edits: [{ find: "第一行正文。", replace: "第一行正文，见 [[E2E 双链]]。" }], tags: ["e2e", "整理"] }],
+              },
+            }
+          : { name: "read_note", args: { path: rel } };
+        const delta = { tool_calls: [{ index: 0, id: `call_${seenTools.length}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] };
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+      });
+    });
+    await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+    try {
+      // 已经保存过服务商：旧接口 PUT /api/config 改的是当前服务商（ai-001）
+      await page.evaluate(async (baseUrl) => {
+        const res = await fetch("/api/config", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ baseUrl, model: "stub-model" }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+      }, `http://127.0.0.1:${stub.address().port}`);
+
+      await page.locator(".sidebar").getByRole("button", { name: /AI 对话/ }).first().click();
+      const input = page.getByPlaceholder("说明你想怎么整理（Ctrl+Enter 发送）");
+      await input.fill("给这篇开头加个双链，再补标签");
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      const card = page.locator(".plan-card").last();
+      await card.waitFor({ timeout: 10000 });
+      expect(seenTools[0].includes("propose_plan") && seenTools.length === 2, `应两轮：读笔记、提计划：${JSON.stringify(seenTools)}`);
+      expect((await card.locator(".plan-card__meta").textContent()).includes("局部修改 1"), "卡片统计里应写「局部修改 1」");
+      const detail = await card.locator(".plan-op__detail").first().textContent();
+      expect(detail.includes("改了 1 处") && detail.includes("#e2e #整理"), `应说清改了几处、标签变成什么：${detail}`);
+      await page.screenshot({ path: path.join(artifacts, "34-ai-edit-plan.png") });
+
+      await card.getByRole("button", { name: "执行这批改动" }).click();
+      await card.locator(".plan-card__outcome").waitFor({ timeout: 5000 });
+      const after = fs.readFileSync(file, "utf8");
+      expect(after.includes("第一行正文，见 [[E2E 双链]]。"), `正文应改了那一处：\n${after}`);
+      expect(after.includes("- 要点甲\n- 要点乙"), "别的内容一字不差");
+      expect(/tags:.*e2e/s.test(after) && /整理/.test(after.split("---")[1]), `文件头应有新标签：\n${after}`);
+
+      await card.getByRole("button", { name: "撤销整批" }).click();
+      await until(() => fs.readFileSync(file, "utf8") === before, "撤销后应恢复原样");
+
+      // 右栏 AI 显示的是当前服务商，点它打开同一个服务商设置
+      await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
+      await page.locator(".note-row", { hasText: "AI 局部修改" }).first().click();
+      await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "AI 局部修改", null, { timeout: 5000 });
+      const aiPanel = page.locator(".ai");
+      if (!(await aiPanel.isVisible())) await page.keyboard.press("Control+j");
+      const providerLine = aiPanel.locator(".ai__state--link");
+      await providerLine.waitFor({ timeout: 5000 });
+      expect((await providerLine.textContent()).includes("stub-model"), `右栏应显示当前服务商的模型：${await providerLine.textContent()}`);
+      await providerLine.click();
+      const dialog = page.getByRole("dialog", { name: "AI 服务商设置" });
+      await dialog.waitFor({ timeout: 5000 });
+      await dialog.getByRole("button", { name: "关闭" }).click();
+    } finally {
+      await new Promise((resolve) => stub.close(resolve));
+    }
+  });
+
   await step("外部编辑器写的文件头（块状 tags、aliases、未知键）在应用里编辑保存后原样保留", async () => {
     const file = path.join(notesDir, "obsidian-style.md");
     const head = "---\ntitle: Obsidian 写的笔记\naliases:\n  - 黑曜石\ntags:\n  - 读书\n  - 复习\ncssclass: wide\n---\n";

@@ -1655,6 +1655,19 @@ button.group-row__toggle:focus-visible {
   line-height: 1.6;
   color: var(--text-dim);
 }
+/* ai-001：当前服务商那一行可以点，点开服务商设置 */
+.ai__state--link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.ai__state--link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
 .ai__state--dim {
   color: var(--text-faint);
 }
@@ -1991,21 +2004,6 @@ button.group-row__toggle:focus-visible {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-}
-
-.settings__notice {
-  margin: 0 0 12px;
-  padding: 6px 8px;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--warn);
-  background: rgba(var(--warn-rgb), 0.08);
-  border: 1px solid rgba(var(--warn-rgb), 0.25);
-  border-radius: 6px;
-}
-.settings__notice code {
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 .field {
