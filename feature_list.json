@@ -1167,7 +1167,7 @@
       "id": "ai-001",
       "priority": 7.1,
       "area": "ai",
-      "status": "in_progress",
+      "status": "passing",
       "evidence": [
         "2026-11-27 计划动作新增 edit（find 逐字照抄且唯一才换，找不到 / 多次 / 空都拒并写清第几处）、set_meta（只改标题 / 标签）、move（只改分组，空串移出）；edit / rewrite 可顺带 title / tags，edit 可带 group；执行走 store.save / setGroup，撤销沿用批次快照；计划卡片 planParts 分开统计、每条显示 detail",
         "对话循环：三个适配器截断优先报 length；截断时不执行工具、让模型拆小重来，连续 3 次停下报 AI_TRUNCATED；纯文字截断补说明；工具结果按字数保留（KEEP_TOOL_CHARS 6 万字，最新一轮总保留）；MAX_TOOL_ROUNDS 12 → 30；系统提示要求能小改就小改、多篇分批提",
@@ -1175,7 +1175,8 @@
         "统一配置：server/ai-runtime.ts（loadActiveAi / streamActiveAi），右栏 AI、按模板规整、生成模板都用当前服务商；GET /api/config 报当前服务商，PUT 在已保存服务商时改当前那个；删 AiSettingsModal，右栏「设置」和当前服务商那一行都打开 ProviderSettings",
         "原有测试的调整（均为批准的行为变化，断言未放宽）：工具上限测试改为断言正好用满 MAX_TOOL_ROUNDS = 30；上下文压缩测试的预置结果调大到超过字数预算，断言不变",
         "测试：agent-ops 5 条、agent-loop 新增 4 条、provider-openai 新增 2 条、ai-runtime 4 条、plan-view 新增 1 条；E2E 新增一步（假模型两轮：读笔记 → edit 计划，卡片「局部修改 1」与 detail、执行只改那一处并加标签、撤销恢复原样、右栏显示当前服务商并打开服务商设置），截图 34-ai-edit-plan 看过",
-        "LANG=C.UTF-8 ./init.sh 全绿：666 个单元 / 接口测试 + 四个基准 + E2E 39 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：666 个单元 / 接口测试 + 四个基准 + E2E 39 步",
+        "GitHub Actions run 45992109993（提交 cd6178c）Ubuntu + Windows 全绿：两边日志都有 666 条测试全过和 E2E「AI 整理（ai-001）」一步、共 39 步；已并入 main"
       ],
       "title": "AI 整理打地基：输出上限可调、局部修改动作（edit / set_meta / move）、按字数保留上下文、统一用服务商配置",
       "user_visible_behavior": "AI 对话页改长笔记或多篇不再因为输出被截断而「计划连续被拒」；加标签、插双链、改标题、移分组不用重写全文，更快更稳；右栏 AI、按模板规整、生成模板和对话页用同一套服务商配置。",
