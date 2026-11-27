@@ -1162,6 +1162,45 @@
         "GitHub Actions run 44639110527（提交 6e4de3d）Ubuntu + Windows 全绿，Ubuntu 日志里 E2E「分屏阅读」一步通过、共 35 步；已并入 main"
       ],
       "notes": "2026-11-19 用户提出；选择「两篇笔记左右并排」。先写方案经批准。 方案：docs/superpowers/specs/2026-11-19-split-reading-design.md（用户 2026-11-19 批准）。"
+    },
+    {
+      "id": "ai-001",
+      "priority": 7.1,
+      "area": "ai",
+      "status": "not_started",
+      "evidence": [],
+      "title": "AI 整理打地基：输出上限可调、局部修改动作（edit / set_meta / move）、按字数保留上下文、统一用服务商配置",
+      "user_visible_behavior": "AI 对话页改长笔记或多篇不再因为输出被截断而「计划连续被拒」；加标签、插双链、改标题、移分组不用重写全文，更快更稳；右栏 AI、按模板规整、生成模板和对话页用同一套服务商配置。",
+      "verification": [
+        "待方案批准"
+      ],
+      "notes": "2026-11-27 用户反馈 AI 整理效果差、慢、常失败。诊断与方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（等批准）。"
+    },
+    {
+      "id": "ai-002",
+      "priority": 7.2,
+      "area": "ai",
+      "status": "not_started",
+      "evidence": [],
+      "title": "AI 整理工具：标签 / 分组 / 双链 / 相似笔记 / 批量读，merge 动作，三个整理配方",
+      "user_visible_behavior": "AI 能看到全部标签、分组树、双链关系和相似笔记，能提出归类、合并（双链自动改指向）、去重、补标签和双链的计划；对话页和右栏有「理顺这一篇」「整理这个分组」「补标签和双链」三个按钮。",
+      "verification": [
+        "待方案批准"
+      ],
+      "notes": "依赖 ai-001。方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（等批准）。"
+    },
+    {
+      "id": "ai-003",
+      "priority": 7.3,
+      "area": "ai",
+      "status": "not_started",
+      "evidence": [],
+      "title": "按模板规整加「自由整理」模式 + 自动核对缺失内容",
+      "user_visible_behavior": "规整可选严格（原文不改）或自由（拆段、理顺、补小标题）；自由模式预览里列出新稿缺掉的数字、代码、链接、标签等，可一键补回。",
+      "verification": [
+        "待方案批准"
+      ],
+      "notes": "依赖 ai-001。方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（等批准）。"
     }
   ]
 }

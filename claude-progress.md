@@ -391,3 +391,10 @@
 - 踩坑：新测试的 before/beforeEach 写在文件顶层，`--test-isolation=none` 下会挂到所有文件上，别的文件顶层设的 STUDY_AI_KEY 让 config.json 多出一处密文；改成 describe 里的 hooks。测试的钥匙目录由 server/tests/setup-env.ts 指到临时目录。
 - 验证：`./init.sh` 全绿（650 + 四个基准 + E2E 38 步）；E2E 一次通过，截图浅色 / 深色看过。
 - CI：run 44871078742（41f1397）Ubuntu + Windows 全绿，两边日志都有 E2E 密钥一步；41f1397 已并入 main。
+
+### 会话 041 · 2026-11-27 · AI 整理加强：诊断与方案
+
+- 用户说 Gemini 做了部分问题并写了交接文档：GitHub 上没有它的提交（远端只有 main 和本开发分支），本机也连不上用户电脑的文件夹；已请用户推到单独分支 `gemini/handoff` 再审，尚未推送。
+- 用户反馈：笔记存储已经够好，AI 整理效果差、慢、常失败，觉得工具和自由度少；常用按模板规整、AI 对话页；想要理顺单篇、多篇归类合并去重、自动标签和双链。
+- 诊断（读代码，未跑真实模型）：对话页输出上限 4096（runtimeOf 不传 maxTokens），计划要写整篇正文 → 截断 → 「参数解析失败」两次即停，且没识别 finishReason=length；只有 create/append/rewrite/trash，小改也要重写全文；缺标签 / 分组 / 双链 / 相似笔记 / 批量读工具；只保留最近 4 轮工具结果；系统提示禁止猜分组；规整只能原样分块；右栏 / 规整 / 生成模板走旧「AI 网关」配置（默认 flash 模型、2048）。
+- 写成方案草案 `2026-11-27-ai-organize-design.md`，分三期登记为 ai-001 / ai-002 / ai-003（not_started，等批准）。
