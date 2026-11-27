@@ -2,11 +2,13 @@
 
 export type PlanOpView = {
   index: number;
-  kind: "create" | "append" | "rewrite" | "trash";
+  kind: "create" | "append" | "rewrite" | "edit" | "set_meta" | "move" | "trash";
   path: string;
   title: string;
   add?: number;
   del?: number;
+  /** 服务端给的一句话说明（ai-001：改了几处、标签 / 标题 / 分组怎么变） */
+  detail?: string;
 };
 
 export type PlanSummary = {
@@ -23,9 +25,26 @@ export function planSummary(ops: PlanOpView[]): PlanSummary {
     if (op.kind === "create") summary.creates += 1;
     else if (op.kind === "rewrite") summary.rewrites += 1;
     else if (op.kind === "append") summary.appends += 1;
-    else summary.trashes += 1;
+    else if (op.kind === "trash") summary.trashes += 1;
   }
   return summary;
+}
+
+/** 卡片顶上的统计：「新建 1 · 局部修改 2 · 移动分组 1」 */
+export function planParts(ops: PlanOpView[]): string[] {
+  const labels: Array<[PlanOpView["kind"], string]> = [
+    ["create", "新建"],
+    ["edit", "局部修改"],
+    ["rewrite", "改写"],
+    ["append", "追加"],
+    ["set_meta", "改标题 / 标签"],
+    ["move", "移动分组"],
+    ["trash", "移入回收站"],
+  ];
+  return labels
+    .map(([kind, label]) => [label, ops.filter((op) => op.kind === kind).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([label, count]) => `${label} ${count}`);
 }
 
 /**
@@ -48,6 +67,8 @@ export function opLabel(op: PlanOpView): string {
 export function diffLabel(op: PlanOpView): string {
   if (op.kind === "create") return "新建";
   if (op.kind === "trash") return "移入回收站";
+  if (op.kind === "move") return "移动分组";
+  if (op.kind === "set_meta") return "标题 / 标签";
   const add = op.add ?? 0;
   const del = op.del ?? 0;
   return `+${add} −${del}`;

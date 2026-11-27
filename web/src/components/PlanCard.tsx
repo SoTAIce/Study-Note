@@ -1,6 +1,6 @@
 import { useState } from "react";
 import Preview from "./Preview.tsx";
-import { canExecute, diffLabel, opLabel, planSummary, type PlanOpView } from "../lib/plan-view.ts";
+import { canExecute, diffLabel, opLabel, planParts, planSummary, type PlanOpView } from "../lib/plan-view.ts";
 import type { ExecuteResult, StoredPlanView, UndoResult } from "../agent-api.ts";
 
 type Props = {
@@ -24,11 +24,7 @@ export default function PlanCard({ plan, busy, onExecute, onUndo }: Props) {
   const undone = plan.status === "undone";
   const canRun = canExecute(ops, skipped, trashConfirmed) && !busy;
 
-  const parts: string[] = [];
-  if (summary.creates) parts.push(`新建 ${summary.creates}`);
-  if (summary.rewrites) parts.push(`改写 ${summary.rewrites}`);
-  if (summary.appends) parts.push(`追加 ${summary.appends}`);
-  if (summary.trashes) parts.push(`移入回收站 ${summary.trashes}`);
+  const parts = planParts(ops);
 
   const toggleSkip = (index: number) => {
     setSkipped((prev) => {
@@ -104,6 +100,7 @@ export default function PlanCard({ plan, busy, onExecute, onUndo }: Props) {
                 <span className="plan-op__label">{opLabel(op)}</span>
                 <span className={`plan-op__diff${op.kind === "trash" ? " is-danger" : ""}`}>{diffLabel(op)}</span>
               </button>
+              {op.detail ? <p className="plan-op__detail">{op.detail}</p> : null}
               {result ? (
                 <span className={`plan-op__result is-${result.status}`}>
                   {result.status === "ok" ? "✓" : result.status === "conflict" ? "冲突跳过" : "失败"}

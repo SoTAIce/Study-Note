@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { runTurn, type AgentEvent } from "../agent.ts";
+import { compactRounds, KEEP_TOOL_CHARS, MAX_TOOL_ROUNDS, runTurn, type AgentEvent } from "../agent.ts";
 import { appendMessages, createChat, getChat } from "../agent-chats.ts";
 import { createTools } from "../agent-tools.ts";
 import { NoteStore } from "../store.ts";
@@ -211,7 +211,7 @@ test("工具参数是坏 JSON 时回填错误给模型而不崩", async () => {
   }
 });
 
-test("12 次工具调用上限被触发", async () => {
+test("工具调用上限（MAX_TOOL_ROUNDS = 30）被触发", async () => {
   const ctx = makeCtx(() => [turnOf("继续", [{ id: `call_${Math.random()}`, name: "list_notes", args: {} }])]);
   try {
     const chat = createChat(ctx.dataDir, { providerId: "deepseek", model: "deepseek-chat" });
@@ -220,9 +220,11 @@ test("12 次工具调用上限被触发", async () => {
       { dataDir: ctx.dataDir, chatId: chat.id, text: "一直查", tools: ctx.tools, runtime: RUNTIME, streamTurn: ctx.streamTurn },
       (event) => events.push(event),
     );
-    assert.ok(ctx.seen.length <= 13, `模型最多被调用 13 次，实际 ${ctx.seen.length}`);
+    // ai-001 把上限从 12 提到 30（整理一个分组要读很多篇）；这里断言正好用满上限后停下
+    assert.equal(MAX_TOOL_ROUNDS, 30);
+    assert.equal(ctx.seen.length, MAX_TOOL_ROUNDS, `模型应被调用 ${MAX_TOOL_ROUNDS} 次，实际 ${ctx.seen.length}`);
     const steps = events.filter((event) => event.type === "step").length;
-    assert.ok(steps <= 12);
+    assert.equal(steps, MAX_TOOL_ROUNDS);
     assert.equal(events.at(-1)!.type, "done");
   } finally {
     ctx.cleanup();
@@ -269,11 +271,11 @@ test("上下文压缩按整轮，不切断 tool_call 配对", async () => {
   const ctx = makeCtx(() => [turnOf("查", [{ id: `c${Math.random()}`, name: "list_notes", args: {} }])]);
   try {
     const chat = createChat(ctx.dataDir, { providerId: "deepseek", model: "deepseek-chat" });
-    // 预置 6 轮完整工具往返
+    // 预置 6 轮完整工具往返；ai-001 起按字数压缩，每轮结果给到预算的三分之一，6 轮必然超出
     const preload: Msg[] = [{ role: "user", content: "老问题" }];
     for (let i = 0; i < 6; i += 1) {
       preload.push({ role: "assistant", content: "", toolCalls: [{ id: `old_${i}`, name: "list_notes", args: {} }] });
-      preload.push({ role: "tool", callId: `old_${i}`, name: "list_notes", content: "[]" });
+      preload.push({ role: "tool", callId: `old_${i}`, name: "list_notes", content: "笔".repeat(Math.ceil(KEEP_TOOL_CHARS / 3)) });
     }
     appendMessages(ctx.dataDir, chat.id, preload);
 
@@ -334,6 +336,90 @@ test("第一轮就被中断时不留下空 assistant 消息（否则下次请求
       stored.messages.map((msg) => msg.role),
       ["user"],
     );
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("按字数压缩（ai-001）：小结果的很多轮都留着；超出预算从最早的整轮省略；最新一轮再长也留", () => {
+  const round = (id: string, size: number): Msg[] => [
+    { role: "assistant", content: "", toolCalls: [{ id, name: "read_note", args: {} }] },
+    { role: "tool", callId: id, name: "read_note", content: "字".repeat(size) },
+  ];
+  const small: Msg[] = [{ role: "user", content: "问" }];
+  for (let i = 0; i < 10; i += 1) small.push(...round(`s${i}`, 100));
+  assert.equal(compactRounds(small), small, "10 轮小结果不该被省略");
+
+  const big: Msg[] = [{ role: "user", content: "问" }, ...round("a", 40), ...round("b", 60), ...round("c", 50)];
+  const kept = compactRounds(big, 100);
+  const tools = kept.filter((msg) => msg.role === "tool").map((msg) => (msg as { callId: string }).callId);
+  assert.deepEqual(tools, ["c"], "预算 100：c(50) 留下，加上 b(60) 就超了，b 和更早的 a 都省略");
+  assert.equal(kept.filter((msg) => msg.role === "system").length, 2);
+
+  const huge: Msg[] = [{ role: "user", content: "问" }, ...round("x", 10), ...round("y", 500)];
+  const keptHuge = compactRounds(huge, 100);
+  assert.deepEqual(keptHuge.filter((msg) => msg.role === "tool").map((msg) => (msg as { callId: string }).callId), ["y"]);
+});
+
+function truncatedTurn(toolCalls: Array<{ id: string; name: string; args: unknown }>): ProviderEvent {
+  return { type: "done", turn: { text: "", toolCalls, finishReason: "length" } };
+}
+
+test("回复被截断（ai-001）：工具调用不执行，告诉模型拆小重来；模型重来成功就照常继续", async () => {
+  const ctx = makeCtx((_req, n) =>
+    n === 1
+      ? [truncatedTurn([{ id: "cut", name: "propose_plan", args: { __parse_error: "Unexpected end of JSON" } }])]
+      : [turnOf("好的，改成分批。")],
+  );
+  try {
+    const chat = createChat(ctx.dataDir, { providerId: "deepseek", model: "deepseek-chat" });
+    const events: AgentEvent[] = [];
+    await runTurn(
+      { dataDir: ctx.dataDir, chatId: chat.id, text: "整理", tools: ctx.tools, runtime: { ...RUNTIME, maxTokens: 4096 }, streamTurn: ctx.streamTurn },
+      (event) => events.push(event),
+    );
+    const step = events.find((event) => event.type === "step") as { status: string; summary: string };
+    assert.equal(step.status, "error");
+    assert.equal(step.summary, "回复太长被截断（单次最多输出 4096 token）");
+    const hint = ctx.seen[1].messages.find((msg: Msg) => msg.role === "tool") as { content: string };
+    assert.match(hint.content, /超过了单次输出上限.*拆小重来.*edit/);
+    assert.equal(events.at(-1)!.type, "done");
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("回复连续被截断（ai-001）：第 3 次就停下，报 AI_TRUNCATED 并建议调大上限", async () => {
+  const ctx = makeCtx(() => [truncatedTurn([{ id: `cut${Math.random()}`, name: "propose_plan", args: { __parse_error: "x" } }])]);
+  try {
+    const chat = createChat(ctx.dataDir, { providerId: "deepseek", model: "deepseek-chat" });
+    const events: AgentEvent[] = [];
+    await runTurn(
+      { dataDir: ctx.dataDir, chatId: chat.id, text: "整理", tools: ctx.tools, runtime: RUNTIME, streamTurn: ctx.streamTurn },
+      (event) => events.push(event),
+    );
+    assert.equal(ctx.seen.length, 3);
+    const last = events.at(-1) as { type: string; code: string; message: string };
+    assert.equal(last.type, "error");
+    assert.equal(last.code, "AI_TRUNCATED");
+    assert.match(last.message, /单次最多输出/);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("纯文字回复被截断（ai-001）：末尾补一句说明", async () => {
+  const ctx = makeCtx(() => [{ type: "text", delta: "写了一半" }, { type: "done", turn: { text: "写了一半", toolCalls: [], finishReason: "length" } }]);
+  try {
+    const chat = createChat(ctx.dataDir, { providerId: "deepseek", model: "deepseek-chat" });
+    const events: AgentEvent[] = [];
+    await runTurn(
+      { dataDir: ctx.dataDir, chatId: chat.id, text: "讲讲", tools: ctx.tools, runtime: RUNTIME, streamTurn: ctx.streamTurn },
+      (event) => events.push(event),
+    );
+    const text = events.filter((event) => event.type === "text").map((event) => (event as { delta: string }).delta).join("");
+    assert.match(text, /^写了一半\n\n（回复太长被截断了/);
+    assert.equal(events.at(-1)!.type, "done");
   } finally {
     ctx.cleanup();
   }

@@ -105,7 +105,8 @@ export async function* streamAnthropicTurn(
     turn: {
       text,
       toolCalls,
-      finishReason: toolCalls.length > 0 ? "tool" : stopReason === "max_tokens" ? "length" : "stop",
+      // 截断优先（ai-001）：被输出上限截断时，工具参数多半是半截的，不能当成正常的工具调用
+      finishReason: stopReason === "max_tokens" ? "length" : toolCalls.length > 0 ? "tool" : "stop",
       ...(thinking.length > 0 ? { opaque: { anthropicThinking: thinking } } : {}),
     },
   };

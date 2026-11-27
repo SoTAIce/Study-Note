@@ -95,7 +95,8 @@ export async function* streamGeminiTurn(
     turn: {
       text,
       toolCalls,
-      finishReason: toolCalls.length > 0 ? "tool" : finishReason === "MAX_TOKENS" ? "length" : "stop",
+      // 截断优先（ai-001）：被输出上限截断时，工具参数多半是半截的，不能当成正常的工具调用
+      finishReason: finishReason === "MAX_TOKENS" ? "length" : toolCalls.length > 0 ? "tool" : "stop",
     },
   };
 }

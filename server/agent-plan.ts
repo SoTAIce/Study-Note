@@ -8,11 +8,18 @@ export type Op =
   | { kind: "create"; path?: string; title: string; body: string; tags?: string[]; type?: "note" | "idea" | "source"; group?: string }
   | { kind: "append"; path: string; text: string; group?: string }
   | { kind: "rewrite"; path: string; body: string; group?: string }
-  | { kind: "trash"; path: string };
+  | { kind: "trash"; path: string }
+  // ai-001：局部修改，不用重写全文
+  | { kind: "edit"; path: string; edits: Array<{ find: string; replace: string }>; title?: string; tags?: string[]; group?: string }
+  | { kind: "set_meta"; path: string; title?: string; tags?: string[] }
+  | { kind: "move"; path: string; group: string };
+
+export const OP_KINDS = ["create", "append", "rewrite", "edit", "set_meta", "move", "trash"] as const;
+export type OpKind = (typeof OP_KINDS)[number];
 
 export type NormalizedOp = {
   index: number;
-  kind: Op["kind"];
+  kind: OpKind;
   path: string;
   title: string;
   /** 计划生成时的磁盘状态，执行时用来判断"期间有没有被别人改过" */
@@ -26,6 +33,10 @@ export type NormalizedOp = {
   group?: string;
   /** 只改分组、正文不动（执行时走 setGroup，不顶 updated、不写历史） */
   groupOnly?: boolean;
+  /** 要改的标题 / 标签（edit、set_meta、append、rewrite 可带；缺省不动） */
+  meta?: { title?: string; tags?: string[] };
+  /** 给人看的一句话：改了几处、标签从什么变成什么、移到哪个分组 */
+  detail?: string;
 };
 
 export type NormalizedPlan = { id: string; summary: string; ops: NormalizedOp[]; createdAt: string };
@@ -106,15 +117,91 @@ function diffStat(before: string, after: string): { add: number; del: number } {
   return { add, del };
 }
 
-function readNote(store: NoteStore, rel: string): { raw: string; hash: string; body: string; group: string } {
+function readNote(
+  store: NoteStore,
+  rel: string,
+): { raw: string; hash: string; body: string; group: string; title: string; tags: string[] } {
   let note;
   try {
     note = store.read(rel);
   } catch {
     throw new PlanError("MISSING_FILE", `笔记不存在：${rel}`);
   }
-  const parsed = note.parsed as { body?: string; meta?: { group?: string } };
-  return { raw: note.raw, hash: note.hash, body: parsed.body ?? "", group: parsed.meta?.group ?? "" };
+  const parsed = note.parsed as { body?: string; meta?: { group?: string; title?: string; tags?: string[] } };
+  return {
+    raw: note.raw,
+    hash: note.hash,
+    body: parsed.body ?? "",
+    group: parsed.meta?.group ?? "",
+    title: parsed.meta?.title ?? "",
+    tags: Array.isArray(parsed.meta?.tags) ? parsed.meta!.tags!.map(String) : [],
+  };
+}
+
+/** 标签：去掉开头的 #、去空、去重；不是数组返回 undefined（= 不动） */
+function readTags(raw: unknown): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) throw new PlanError("BAD_OP", "tags 必须是字符串数组");
+  const out: string[] = [];
+  for (const item of raw) {
+    const tag = String(item).trim().replace(/^#+/, "").trim();
+    if (tag && !out.includes(tag)) out.push(tag);
+  }
+  return out;
+}
+
+/** 标题 / 标签里真正变了的部分；都没变返回 undefined */
+function metaChange(
+  op: Record<string, unknown>,
+  current: { title: string; tags: string[] },
+): { title?: string; tags?: string[] } | undefined {
+  const title = typeof op.title === "string" && op.title.trim() ? op.title.trim() : undefined;
+  const tags = readTags(op.tags);
+  const out: { title?: string; tags?: string[] } = {};
+  if (title && title !== current.title) out.title = title;
+  if (tags && tags.join("\u0000") !== current.tags.join("\u0000")) out.tags = tags;
+  return out.title !== undefined || out.tags !== undefined ? out : undefined;
+}
+
+function metaDetail(meta: { title?: string; tags?: string[] } | undefined, current: { title: string; tags: string[] }): string[] {
+  const parts: string[] = [];
+  if (meta?.title !== undefined) parts.push(`标题「${current.title || "（无）"}」→「${meta.title}」`);
+  if (meta?.tags !== undefined) {
+    const fmt = (tags: string[]) => (tags.length ? tags.map((tag) => `#${tag}`).join(" ") : "（无）");
+    parts.push(`标签 ${fmt(current.tags)} → ${fmt(meta.tags)}`);
+  }
+  return parts;
+}
+
+function countOccurrences(text: string, needle: string): number {
+  let count = 0;
+  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) count += 1;
+  return count;
+}
+
+/**
+ * edit：按顺序把每一处 find 换成 replace。find 必须在（前面几处改完之后的）正文里**恰好出现一次**：
+ * 找不到说明模型记错了原文，出现多次说明不知道改哪一处——都拒掉，让模型带上更多上下文重提。
+ */
+export function applyEdits(body: string, edits: unknown, rel: string): { after: string; count: number } {
+  if (!Array.isArray(edits) || edits.length === 0) throw new PlanError("BAD_OP", `edit 缺少 edits：${rel}`);
+  let after = body;
+  edits.forEach((raw, index) => {
+    const item = (raw ?? {}) as { find?: unknown; replace?: unknown };
+    const find = typeof item.find === "string" ? item.find : "";
+    const replace = typeof item.replace === "string" ? item.replace : "";
+    const where = `${rel} 第 ${index + 1} 处`;
+    if (!find) throw new PlanError("BAD_OP", `${where}：find 为空`);
+    const times = countOccurrences(after, find);
+    if (times === 0) {
+      throw new PlanError("BAD_OP", `${where}：正文里找不到要替换的原文「${find.slice(0, 40)}」。先 read_note 再照抄原文（含标点、空格）`);
+    }
+    if (times > 1) {
+      throw new PlanError("BAD_OP", `${where}：原文「${find.slice(0, 40)}」出现了 ${times} 次，不知道改哪一处，请在 find 里多带几个字的上下文`);
+    }
+    after = after.replace(find, () => replace);
+  });
+  return { after, count: edits.length };
 }
 
 /** 计划里的 group：缺省就不动，给了就必须合法（否则方案阶段就拒掉）。 */
@@ -142,10 +229,11 @@ export function normalizePlan(
 
   for (const item of input.ops) {
     const op = (item ?? {}) as Record<string, unknown>;
-    const kind = op.kind;
-    if (kind !== "create" && kind !== "append" && kind !== "rewrite" && kind !== "trash") {
-      throw new PlanError("BAD_OP", `不认识的动作类型：${String(kind)}`);
+    const rawKind = op.kind;
+    if (typeof rawKind !== "string" || !(OP_KINDS as readonly string[]).includes(rawKind)) {
+      throw new PlanError("BAD_OP", `不认识的动作类型：${String(rawKind)}（可用：${OP_KINDS.join(" / ")}）`);
     }
+    const kind = rawKind as OpKind;
 
     if (kind === "create") {
       const title = typeof op.title === "string" && op.title.trim() ? op.title.trim() : "";
@@ -158,7 +246,7 @@ export function normalizePlan(
       if (seenPaths.has(rel)) throw new PlanError("CONFLICT", `同一个计划里重复创建：${rel}`);
       if (fs.existsSync(deps.store.absPath(rel))) throw new PlanError("CONFLICT", `文件已存在：${rel}`);
       seenPaths.add(rel);
-      const tags = Array.isArray(op.tags) ? op.tags.map(String) : undefined;
+      const tags = readTags(op.tags);
       const type = op.type === "idea" || op.type === "source" || op.type === "note" ? op.type : undefined;
       const group = readGroup(op.group);
       ops.push({
@@ -180,6 +268,12 @@ export function normalizePlan(
     if (!relRaw) throw new PlanError("BAD_OP", `${kind} 缺少 path`);
     if (!isSafeNotePath(relRaw)) throw new PlanError("BAD_PATH", `路径不合法：${relRaw}`);
     const current = readNote(deps.store, relRaw);
+    const base = {
+      index: 0,
+      path: relRaw,
+      title: current.title || path.posix.basename(relRaw, ".md"),
+      before: { exists: true, raw: current.raw, hash: current.hash },
+    };
 
     if (kind === "trash") {
       ops.push({
@@ -195,7 +289,52 @@ export function normalizePlan(
       continue;
     }
 
+    if (kind === "move") {
+      // move：只换分组；group 为空串或 none 表示移出分组
+      const rawGroup = typeof op.group === "string" ? op.group.trim() : "";
+      const ungroup = rawGroup === "" || rawGroup.toLowerCase() === "none";
+      const target = ungroup ? undefined : readGroup(rawGroup);
+      if ((target ?? "").toLowerCase() === current.group.trim().toLowerCase()) continue; // 已经在那儿了 = 空操作
+      ops.push({
+        ...base,
+        kind,
+        after: current.body,
+        add: 0,
+        del: 0,
+        groupOnly: true,
+        ...(target ? { group: target } : {}),
+        detail: `分组「${current.group || "未分组"}」→「${target ?? "未分组"}」`,
+      });
+      continue;
+    }
+
+    if (kind === "set_meta") {
+      const meta = metaChange(op, current);
+      if (!meta) continue; // 标题和标签都没变 = 空操作
+      ops.push({ ...base, kind, after: current.body, add: 0, del: 0, meta, detail: metaDetail(meta, current).join("；") });
+      continue;
+    }
+
     const group = readGroup(op.group);
+
+    if (kind === "edit") {
+      const { after, count } = applyEdits(current.body, op.edits, relRaw);
+      const meta = metaChange(op, current);
+      const groupChanged = group !== undefined && group.toLowerCase() !== current.group.trim().toLowerCase();
+      if (after === current.body && !meta && !groupChanged) continue;
+      const detail = [`改了 ${count} 处`, ...metaDetail(meta, current)];
+      if (groupChanged) detail.push(`分组 →「${group}」`);
+      ops.push({
+        ...base,
+        kind,
+        after,
+        ...diffStat(current.body, after),
+        ...(groupChanged ? { group } : {}),
+        ...(meta ? { meta } : {}),
+        detail: detail.join("；"),
+      });
+      continue;
+    }
 
     if (kind === "append") {
       const text = typeof op.text === "string" ? op.text : "";
@@ -216,6 +355,7 @@ export function normalizePlan(
     }
 
     // rewrite
+    const rewriteMeta = metaChange(op, current);
     const body = typeof op.body === "string" ? op.body : "";
     if (!body.trim()) throw new PlanError("BAD_OP", `rewrite 的正文为空：${relRaw}`);
     if (body.trim() === current.body.trim()) {
@@ -247,6 +387,7 @@ export function normalizePlan(
       after: body,
       ...diffStat(current.body, body),
       ...(group ? { group } : {}),
+      ...(rewriteMeta ? { meta: rewriteMeta, detail: metaDetail(rewriteMeta, current).join("；") } : {}),
     });
   }
 

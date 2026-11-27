@@ -83,9 +83,13 @@ export function executePlan(
           // 只换分组：setGroup 不动 updated、不写历史快照
           deps.store.setGroup(op.path, op.group ?? null, { baseHash: op.before.hash });
         } else {
-          deps.store.save(op.path, op.after, op.before.hash, op.group ? { group: op.group } : {}, {
-            checkpoint: "agent",
-          });
+          deps.store.save(
+            op.path,
+            op.after,
+            op.before.hash,
+            { ...(op.group ? { group: op.group } : {}), ...(op.meta?.title ? { title: op.meta.title } : {}), ...(op.meta?.tags ? { tags: op.meta.tags } : {}) },
+            { checkpoint: "agent" },
+          );
         }
       }
       entry.afterHash = currentHash(deps.store, op);

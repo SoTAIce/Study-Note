@@ -42,6 +42,8 @@ export type ProviderConfig = {
   apiKey: string;
   models: string[];
   defaultModel: string;
+  /** 单次回复最多输出多少 token（ai-001）；缺省 DEFAULT_MAX_TOKENS */
+  maxTokens?: number;
 };
 
 export type ProviderEvent = { type: "text"; delta: string } | { type: "done"; turn: Turn };

@@ -14,7 +14,7 @@ export default function ProviderSettings({ open, onClose, onSaved }: Props) {
   const dialogFocusRef = useRef<HTMLDivElement>(null);
   useDialogFocus(dialogFocusRef, open);
   const [providers, setProviders] = useState<agent.ProvidersView | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, { baseUrl: string; apiKey: string; model: string }>>({});
+  const [drafts, setDrafts] = useState<Record<string, { baseUrl: string; apiKey: string; model: string; maxTokens: string }>>({});
   const [roots, setRoots] = useState<string>("");
   const [notesRoot, setNotesRoot] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,9 +31,9 @@ export default function ProviderSettings({ open, onClose, onSaved }: Props) {
         setProviders(data);
         setNotesRoot(rootInfo.notesRoot);
         setRoots(rootInfo.readRoots.join("\n"));
-        const next: Record<string, { baseUrl: string; apiKey: string; model: string }> = {};
+        const next: Record<string, { baseUrl: string; apiKey: string; model: string; maxTokens: string }> = {};
         for (const item of data.items) {
-          next[item.id] = { baseUrl: item.baseUrl, apiKey: "", model: item.defaultModel };
+          next[item.id] = { baseUrl: item.baseUrl, apiKey: "", model: item.defaultModel, maxTokens: String(item.maxTokens ?? "") };
         }
         setDrafts(next);
       } catch (err) {
@@ -44,7 +44,7 @@ export default function ProviderSettings({ open, onClose, onSaved }: Props) {
 
   if (!open) return null;
 
-  const patchDraft = (id: string, patch: Partial<{ baseUrl: string; apiKey: string; model: string }>) => {
+  const patchDraft = (id: string, patch: Partial<{ baseUrl: string; apiKey: string; model: string; maxTokens: string }>) => {
     setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   };
 
@@ -60,6 +60,7 @@ export default function ProviderSettings({ open, onClose, onSaved }: Props) {
           ...item,
           baseUrl: draft?.baseUrl ?? item.baseUrl,
           defaultModel: draft?.model ?? item.defaultModel,
+          ...(draft?.maxTokens && Number(draft.maxTokens) > 0 ? { maxTokens: Number(draft.maxTokens) } : {}),
           ...(draft?.apiKey ? { apiKey: draft.apiKey } : {}),
         };
       });
@@ -153,6 +154,18 @@ export default function ProviderSettings({ open, onClose, onSaved }: Props) {
                   onChange={(event) => patchDraft(item.id, { model: event.target.value })}
                   placeholder="deepseek-chat"
                 />
+              </label>
+              <label>
+                单次最多输出（token）
+                <input
+                  type="number"
+                  min={1024}
+                  step={1024}
+                  value={drafts[item.id]?.maxTokens ?? ""}
+                  onChange={(event) => patchDraft(item.id, { maxTokens: event.target.value })}
+                  placeholder="16000"
+                />
+                <span className="agent-provider__hint">AI 改长笔记、一次改多篇时要够大；被截断时调大它。不要超过所用模型的上限。</span>
               </label>
             </section>
           ))}

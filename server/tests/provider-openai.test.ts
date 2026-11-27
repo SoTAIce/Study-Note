@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadProviders, maskProviders, saveProviders } from "../providers/index.ts";
+import { DEFAULT_MAX_TOKENS, loadProviders, MAX_MAX_TOKENS, maskProviders, MIN_MAX_TOKENS, runtimeOf, saveProviders } from "../providers/index.ts";
 import { streamOpenaiTurn } from "../providers/openai.ts";
 
 function sseResponse(payloads: string[]): Response {
@@ -149,3 +149,42 @@ test("配置读写会掩码 apiKey", () => {
 function matched(haystack: string, needle: string): boolean {
   return haystack.includes(needle);
 }
+
+test("被输出上限截断时（finish_reason = length）即使带了半截 tool_calls 也报 length（ai-001）", async () => {
+  const fetchImpl = (async () =>
+    sseResponse([
+      '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"propose_plan","arguments":"{\\"summary\\":\\"整"}}]}}]}',
+      '{"choices":[{"delta":{},"finish_reason":"length"}]}',
+    ])) as typeof fetch;
+  const events = await collect(
+    streamOpenaiTurn({ baseUrl: "https://api.test/v1", apiKey: "k", model: "m", system: "s", messages: [], tools: [] }, fetchImpl),
+  );
+  const done = events.at(-1) as { type: "done"; turn: { finishReason: string; toolCalls: unknown[] } };
+  assert.equal(done.turn.finishReason, "length");
+  assert.equal(done.turn.toolCalls.length, 1);
+});
+
+test("单次最多输出（ai-001）：缺省 16000，可在服务商里改，超范围夹到边界；runtimeOf 带上它，打码视图里也有", () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sn-maxtok-"));
+  try {
+    const item = (id: string, maxTokens?: unknown) => ({
+      id,
+      kind: "openai" as const,
+      label: id,
+      baseUrl: "https://x.example.com/v1",
+      apiKey: "sk-x",
+      models: ["m"],
+      defaultModel: "m",
+      ...(maxTokens === undefined ? {} : { maxTokens: maxTokens as number }),
+    });
+    saveProviders(dataDir, { activeId: "a", items: [item("a"), item("b", 32000), item("c", 10), item("d", 9_999_999)] });
+    const cfg = loadProviders(dataDir);
+    assert.deepEqual(cfg.items.map((x) => x.maxTokens), [DEFAULT_MAX_TOKENS, 32000, MIN_MAX_TOKENS, MAX_MAX_TOKENS]);
+    assert.equal(DEFAULT_MAX_TOKENS, 16000);
+    assert.equal(runtimeOf(cfg).maxTokens, 16000);
+    assert.equal(runtimeOf(cfg, "b").maxTokens, 32000);
+    assert.equal((maskProviders(cfg).items[1] as { maxTokens?: number }).maxTokens, 32000);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

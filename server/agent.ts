@@ -11,14 +11,23 @@ export const AGENT_SYSTEM_PROMPT = `你是这个本地笔记库（Markdown 笔�
 1. 笔记库的唯一真源是 .md 文件；路径一律用库内相对路径（例如 backend-go/01-路由与中间件.md）。
 2. 改任何笔记之前必须先 read_note 读它；不确定现状就先 search_notes 或 list_notes。
 3. 所有改动只能通过 propose_plan 一次性提交，不要在正文里写"我将要……"然后不提交。一次最多 20 个动作。
+   能小改就小改：加标签、插双链、改几句话用 edit / set_meta / move，不要用 rewrite 把整篇重写一遍（慢、容易漏内容、太长会被截断）。
+   要改的笔记很多时分批提：先提最重要的一批，执行后用户会让你继续。
 4. 不要编造笔记里没有的内容；引用源码时给出文件路径与行号。
 5. 正文用 Markdown；新建笔记要给合理标题与 #标签。
 6. 用户可能给出具体的整理要求，按它来；如果与笔记现状冲突，在 summary 里说明取舍。
 7. 闲聊或提问时直接回答，不要提交计划。
 8. 笔记可以归入分组（groups）。只有用户明确提到某个科目/分组（例如"归到 Go 学习"）时才在动作里写 group；没提就不要猜，保持原样。查分组用 list_notes 的 group 参数（none = 未分组）。`;
 
-const MAX_TOOL_ROUNDS = 12;
-const MAX_KEEP_ROUNDS = 4;
+/** 一次回答里最多几轮工具往返（ai-001：12 → 30，整理一个分组要读很多篇） */
+export const MAX_TOOL_ROUNDS = 30;
+/**
+ * 发给模型的工具结果按字数留（ai-001）：从最新的一轮往回留，总量超过这个数才把更早的整轮省略。
+ * 以前按轮数只留最近 4 轮，整理多篇时前面读过的笔记会被忘掉。中文大约 1～1.5 字一个 token，6 万字给常见的 64K / 128K 上下文留足余量。
+ */
+export const KEEP_TOOL_CHARS = 60_000;
+/** 回复被输出上限截断后，最多让模型重来几次 */
+const MAX_TRUNCATIONS = 2;
 const MAX_TOOL_RESULT = 200_000;
 const MAX_PLAN_ATTEMPTS = 2;
 
@@ -69,6 +78,7 @@ export async function runTurn(deps: RunTurnDeps, onEvent: (event: AgentEvent) =>
   const messages: Msg[] = [...chat.messages, { role: "user", content: deps.text }];
   let visibleText = "";
   let planAttempts = 0;
+  let truncations = 0;
 
   const persist = (toolCalls?: Turn["toolCalls"], opaque?: unknown) => {
     // 一条既没正文也没有工具调用的 assistant 消息，会让下一次请求被 OpenAI/Anthropic 直接拒掉
@@ -130,10 +140,44 @@ export async function runTurn(deps: RunTurnDeps, onEvent: (event: AgentEvent) =>
       ...(turn.opaque ? { opaque: turn.opaque } : {}),
     });
 
+    // ai-001：回复被输出上限截断。工具参数多半是半截 JSON，单报「解析失败」用户和模型都不知道原因
+    const truncated = turn.finishReason === "length";
+    const limitText = deps.runtime.maxTokens ? `（单次最多输出 ${deps.runtime.maxTokens} token）` : "";
+
     if (turn.toolCalls.length === 0) {
+      if (truncated) {
+        const notice = `\n\n（回复太长被截断了${limitText}。可以在服务商设置里调大「单次最多输出」，或者让我分几次说。）`;
+        visibleText += notice;
+        onEvent({ type: "text", delta: notice });
+      }
       persist(turn.toolCalls, turn.opaque);
       onEvent({ type: "done", messageId });
       return { messageId };
+    }
+
+    if (truncated) {
+      truncations += 1;
+      for (const call of turn.toolCalls) {
+        onEvent({ type: "step", id: call.id, name: call.name, args: call.args, status: "error", summary: `回复太长被截断${limitText}`, ms: 0 });
+        messages.push({
+          role: "tool",
+          callId: call.id,
+          name: call.name,
+          content:
+            `你的回复超过了单次输出上限${limitText}，在这里被截断，这次调用没有执行。` +
+            "请把它拆小重来：改动用 edit 只写要改的那几处，不要用 rewrite 重写整篇；一次计划少放几篇，剩下的等用户执行后再提。",
+        });
+      }
+      if (truncations > MAX_TRUNCATIONS) {
+        persist();
+        onEvent({
+          type: "error",
+          code: "AI_TRUNCATED",
+          message: `回复连续太长被截断${limitText}，已停下。可以在服务商设置里调大「单次最多输出」，或者把要求拆小一点。`,
+        });
+        return { messageId };
+      }
+      continue;
     }
 
     let planRejected = false;
@@ -226,28 +270,40 @@ export async function runTurn(deps: RunTurnDeps, onEvent: (event: AgentEvent) =>
 }
 
 /**
- * 只保留最近 N 轮工具往返，更早的整轮换成一行摘要。
+ * 按字数保留工具往返（ai-001）：从最新的一轮往回数，工具结果总字数不超过 budget 的整轮都留着，更早的整轮换成一行摘要；
+ * 最新的一轮无论多长都留。
  * 绝不能只删单条 tool 消息——那会切断 tool_call/tool_result 配对，OpenAI 与 Anthropic 都会 400。
  */
-export function compactRounds(messages: Msg[], keep: number = MAX_KEEP_ROUNDS): Msg[] {
-  const rounds: Array<{ start: number; end: number; names: string }> = [];
+export function compactRounds(messages: Msg[], budget: number = KEEP_TOOL_CHARS): Msg[] {
+  const rounds: Array<{ start: number; end: number; names: string; size: number }> = [];
   for (let i = 0; i < messages.length; i += 1) {
     const msg = messages[i];
     if (msg.role !== "assistant" || !msg.toolCalls || msg.toolCalls.length === 0) continue;
     let end = i + 1;
-    while (end < messages.length && messages[end].role === "tool") end += 1;
-    rounds.push({ start: i, end, names: msg.toolCalls.map((call) => call.name).join("、") });
+    let size = 0;
+    while (end < messages.length && messages[end].role === "tool") {
+      size += (messages[end] as { content: string }).content.length;
+      end += 1;
+    }
+    rounds.push({ start: i, end, names: msg.toolCalls.map((call) => call.name).join("、"), size });
     i = end - 1;
   }
 
-  const dropped = rounds.slice(0, Math.max(0, rounds.length - keep));
+  let keepFrom = rounds.length;
+  let used = 0;
+  for (let index = rounds.length - 1; index >= 0; index -= 1) {
+    if (keepFrom < rounds.length && used + rounds[index].size > budget) break;
+    used += rounds[index].size;
+    keepFrom = index;
+  }
+  const dropped = rounds.slice(0, keepFrom);
   if (dropped.length === 0) return messages;
 
   const out: Msg[] = [];
   let cursor = 0;
   for (const round of dropped) {
     for (; cursor < round.start; cursor += 1) out.push(messages[cursor]);
-    out.push({ role: "system", content: `〔已省略更早的一轮工具结果：调用了 ${round.names}，结果略〕` });
+    out.push({ role: "system", content: `〔已省略更早的一轮工具结果：调用了 ${round.names}，结果略（需要的话重新读）〕` });
     cursor = round.end;
   }
   for (; cursor < messages.length; cursor += 1) out.push(messages[cursor]);

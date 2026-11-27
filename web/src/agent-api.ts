@@ -11,6 +11,8 @@ export type ProviderView = {
   baseUrl: string;
   models: string[];
   defaultModel: string;
+  /** 单次最多输出多少 token（ai-001） */
+  maxTokens?: number;
   apiKeyMasked: string;
   configured: boolean;
 };

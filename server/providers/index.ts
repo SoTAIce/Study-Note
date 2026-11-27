@@ -59,6 +59,17 @@ const DEFAULT_ITEMS: ProviderConfig[] = [
   },
 ];
 
+/** 单次最多输出（ai-001）：以前写死 4096，AI 改一篇长笔记就被截断。范围之外的值夹到边界 */
+export const DEFAULT_MAX_TOKENS = 16_000;
+export const MIN_MAX_TOKENS = 1_024;
+export const MAX_MAX_TOKENS = 200_000;
+
+export function clampMaxTokens(value: unknown): number {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? ""), 10);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_MAX_TOKENS;
+  return Math.min(MAX_MAX_TOKENS, Math.max(MIN_MAX_TOKENS, Math.round(n)));
+}
+
 function isKind(value: unknown): value is ProviderConfig["kind"] {
   return value === "openai" || value === "anthropic" || value === "gemini";
 }
@@ -75,6 +86,7 @@ function normalizeItem(raw: unknown): ProviderConfig | null {
     apiKey: typeof item.apiKey === "string" ? item.apiKey : "",
     models: Array.isArray(item.models) ? item.models.map(String) : [],
     defaultModel: typeof item.defaultModel === "string" ? item.defaultModel : "",
+    maxTokens: clampMaxTokens(item.maxTokens),
   };
 }
 
@@ -181,5 +193,5 @@ export function runtimeOf(cfg: ProvidersFile, providerId?: string, model?: strin
   if (!isLocal && !item.apiKey) throw Object.assign(new Error(`服务商 ${item.label} 还没填 API Key`), { code: "NO_PROVIDER" });
   const picked = model || item.defaultModel || item.models[0] || "";
   if (!picked) throw Object.assign(new Error(`服务商 ${item.label} 还没选模型`), { code: "NO_MODEL" });
-  return { kind: item.kind, baseUrl: item.baseUrl, apiKey: item.apiKey, model: picked };
+  return { kind: item.kind, baseUrl: item.baseUrl, apiKey: item.apiKey, model: picked, maxTokens: clampMaxTokens(item.maxTokens) };
 }

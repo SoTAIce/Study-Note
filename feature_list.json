@@ -1167,14 +1167,14 @@
       "id": "ai-001",
       "priority": 7.1,
       "area": "ai",
-      "status": "not_started",
+      "status": "in_progress",
       "evidence": [],
       "title": "AI 整理打地基：输出上限可调、局部修改动作（edit / set_meta / move）、按字数保留上下文、统一用服务商配置",
       "user_visible_behavior": "AI 对话页改长笔记或多篇不再因为输出被截断而「计划连续被拒」；加标签、插双链、改标题、移分组不用重写全文，更快更稳；右栏 AI、按模板规整、生成模板和对话页用同一套服务商配置。",
       "verification": [
         "待方案批准"
       ],
-      "notes": "2026-11-27 用户反馈 AI 整理效果差、慢、常失败。诊断与方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（等批准）。"
+      "notes": "2026-11-27 用户反馈 AI 整理效果差、慢、常失败。诊断与方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（第 1 期用户 2026-11-27 批准）。"
     },
     {
       "id": "ai-002",

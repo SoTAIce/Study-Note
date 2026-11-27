@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canExecute, opLabel, planSummary } from "./plan-view.ts";
+import { canExecute, diffLabel, opLabel, planParts, planSummary } from "./plan-view.ts";
 
 const OPS = [
   { index: 0, kind: "create" as const, path: "新建.md", title: "新建" },
@@ -39,4 +39,18 @@ test("动作标签带符号与文件名", () => {
   assert.equal(opLabel(OPS[1]), "✎ 改写.md");
   assert.equal(opLabel(OPS[2]), "✎ 追加.md");
   assert.equal(opLabel(OPS[3]), "✗ 清理.md");
+});
+
+test("ai-001 新动作：统计里分开列，不算进回收站、不需要删除确认；差异标签", () => {
+  const ops = [
+    { index: 0, kind: "edit" as const, path: "a.md", title: "a", add: 2, del: 1, detail: "改了 2 处" },
+    { index: 1, kind: "set_meta" as const, path: "b.md", title: "b" },
+    { index: 2, kind: "move" as const, path: "c.md", title: "c" },
+    { index: 3, kind: "edit" as const, path: "d.md", title: "d", add: 1, del: 1 },
+  ];
+  assert.deepEqual(planParts(ops), ["局部修改 2", "改标题 / 标签 1", "移动分组 1"]);
+  assert.equal(planSummary(ops).trashes, 0);
+  assert.equal(canExecute(ops, new Set(), false), true);
+  assert.deepEqual(ops.map(diffLabel), ["+2 −1", "标题 / 标签", "移动分组", "+1 −1"]);
+  assert.deepEqual(planParts(OPS), ["新建 1", "改写 1", "追加 1", "移入回收站 1"]);
 });

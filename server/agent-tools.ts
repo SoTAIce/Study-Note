@@ -75,8 +75,16 @@ function resolveWithinRoots(roots: string[], target: string, denyReal?: string[]
 
 export const PROPOSE_PLAN_SPEC: ToolSpec = {
   name: "propose_plan",
-  description:
-    "提交一次笔记改动计划供用户审批。这是唯一能修改笔记的方式；调用后本轮结束，由用户决定是否执行。一次最多 20 个动作。",
+  description: [
+    "提交一次笔记改动计划供用户审批。这是唯一能修改笔记的方式；调用后本轮结束，由用户决定是否执行。一次最多 20 个动作。同一篇笔记在一个计划里只写一条（第二条会因为文件已被第一条改过而在执行时冲突跳过）——改正文、标题、标签、分组都能写进同一条 edit。",
+    "选动作的原则——能小改就别整篇重写（整篇重写又慢又容易漏内容、也容易因为太长被截断）：",
+    "- edit：改正文里的几处。每处给 find（从 read_note 读到的原文里**逐字照抄**的一段，要在全文里唯一）和 replace（换成什么）。插入新内容就把插入点前后的一句作为 find、在 replace 里带上原句加新内容。同一条 edit 还能顺便改 title / tags / group；",
+    "- set_meta：只改标题和 / 或标签，正文不动（tags 给完整的新列表）；",
+    "- move：只改分组（group 写目标分组，空串表示移出分组）；",
+    "- append：在末尾追加一段；",
+    "- rewrite：给出完整新正文，只在要大改结构、大部分内容都要变时用；",
+    "- create：新建一篇；trash：移入回收站。",
+  ].join("\n"),
   parameters: {
     type: "object",
     properties: {
@@ -87,16 +95,28 @@ export const PROPOSE_PLAN_SPEC: ToolSpec = {
         items: {
           type: "object",
           properties: {
-            kind: { type: "string", enum: ["create", "append", "rewrite", "trash"] },
-            path: { type: "string", description: "笔记库内的相对路径，必须以 .md 结尾" },
-            title: { type: "string", description: "create 时的标题" },
-            body: { type: "string", description: "create/rewrite 时的完整 Markdown 正文" },
+            kind: { type: "string", enum: ["create", "append", "rewrite", "edit", "set_meta", "move", "trash"] },
+            path: { type: "string", description: "笔记库内的相对路径，必须以 .md 结尾（create 可省略）" },
+            title: { type: "string", description: "create 的标题；edit / set_meta / rewrite 时表示把标题改成这个" },
+            body: { type: "string", description: "create / rewrite 时的完整 Markdown 正文（不含文件头）" },
             text: { type: "string", description: "append 时要追加的文字" },
-            tags: { type: "array", items: { type: "string" } },
+            edits: {
+              type: "array",
+              description: "edit 的修改列表，按顺序执行",
+              items: {
+                type: "object",
+                properties: {
+                  find: { type: "string", description: "原文里逐字照抄、全文唯一的一段" },
+                  replace: { type: "string", description: "换成的文字；删除就给空串" },
+                },
+                required: ["find", "replace"],
+              },
+            },
+            tags: { type: "array", items: { type: "string" }, description: "完整的标签列表（不带 #）；不改标签就别填" },
             type: { type: "string", enum: ["note", "idea", "source"] },
             group: {
               type: "string",
-              description: "这篇笔记归到哪个分组（create/append/rewrite 可用）。用户没明确说科目就别填。",
+              description: "分组。move 必填；create / append / rewrite / edit 可选。用户没明确说科目就别填。",
             },
           },
           required: ["kind"],
