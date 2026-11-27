@@ -1191,7 +1191,7 @@
       "id": "ai-002",
       "priority": 7.2,
       "area": "ai",
-      "status": "in_progress",
+      "status": "passing",
       "evidence": [
         "2026-11-27 server/library.ts：listTags（大小写合并）、listGroups（分组树含父 / 空分组）、linksOf（出链、反链、提到标题没加链接的地方带上下文）、findSimilar（字符三元组重合度，按较短那篇算，默认 ≥ 0.5；path 模式 / group 两两模式）；agent-tools 新增 list_tags / list_groups / get_links / find_similar / read_notes（≤ 10 篇、≤ 6 万字）",
         "merge：expandMerge 展开成 create + 来源 trash + 别处双链改指向的 edit（retargetLinks 支持 [[旧]] / [[旧|别名]] / [[旧#节]] / ![[旧]]，标题按字面匹配）；标签取并集、分组取第一篇；展开后最多 60 条；执行 / 撤销 / 删除确认沿用原逻辑",
@@ -1201,7 +1201,8 @@
         "测试：ai-library 8 条、ai-recipes 4 条；E2E 新增一步（右栏「整理这个分组」→ 新对话带分组发出 → 假模型 find_similar → merge 计划，卡片「新建 1 · 局部修改 1 · 移入回收站 2」与说明 → 勾选确认执行 → 别处双链改指向、来源进回收站、新笔记在原分组 → 撤销全部复原 → 对话页配方按钮填入并选中占位），截图 35-ai-merge-plan 看过",
         "E2E 稳定性的最小修复：帮助一步在连读标题出现后立刻读章节，偶尔读到空列表，改成等章节到齐；ai-001 / ai-002 两步按计划说明文字找卡片（切新对话前页面上可能还留着上一个对话的卡片）。修后 E2E 连跑 3 轮全过",
         "LANG=C.UTF-8 ./init.sh 全绿：678 个单元 / 接口测试 + 四个基准 + E2E 40 步",
-        "CI run 45995514130（a7cfd4a）：Windows 全绿；Ubuntu 在新步骤失败——点配方按钮后马上检查占位选中，选中在下一拍才做，CI 上测试抢先（实际「」）。改成等选中完成再断言（断言不变），本地连跑 2 轮通过"
+        "CI run 45995514130（a7cfd4a）：Windows 全绿；Ubuntu 在新步骤失败——点配方按钮后马上检查占位选中，选中在下一拍才做，CI 上测试抢先（实际「」）。改成等选中完成再断言（断言不变），本地连跑 2 轮通过",
+        "GitHub Actions run 45996419442（提交 f3d908a）Ubuntu + Windows 全绿：两边日志都有 678 条测试全过和 E2E「AI 整理（ai-001）」「AI 整理（ai-002）」两步、共 40 步；已并入 main"
       ],
       "title": "AI 整理工具：标签 / 分组 / 双链 / 相似笔记 / 批量读，merge 动作，三个整理配方",
       "user_visible_behavior": "AI 能看到全部标签、分组树、双链关系和相似笔记，能提出归类、合并（双链自动改指向）、去重、补标签和双链的计划；对话页和右栏有「理顺这一篇」「整理这个分组」「补标签和双链」三个按钮。",
