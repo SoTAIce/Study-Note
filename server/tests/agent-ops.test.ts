@@ -141,7 +141,7 @@ describe("局部修改动作（ai-001）", () => {
     const ctx = makeCtx();
     try {
       const note = ctx.store.create({ title: "context", body: BODY });
-      assert.match(errorOf(() => ctx.plan([{ kind: "rename", path: note.relPath }])), /可用：create \/ append \/ rewrite \/ edit \/ set_meta \/ move \/ trash/);
+      assert.match(errorOf(() => ctx.plan([{ kind: "rename", path: note.relPath }])), /可用：create \/ append \/ rewrite \/ edit \/ set_meta \/ move \/ trash \/ merge/);
     } finally {
       ctx.cleanup();
     }

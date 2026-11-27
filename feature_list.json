@@ -1191,14 +1191,14 @@
       "id": "ai-002",
       "priority": 7.2,
       "area": "ai",
-      "status": "not_started",
+      "status": "in_progress",
       "evidence": [],
       "title": "AI 整理工具：标签 / 分组 / 双链 / 相似笔记 / 批量读，merge 动作，三个整理配方",
       "user_visible_behavior": "AI 能看到全部标签、分组树、双链关系和相似笔记，能提出归类、合并（双链自动改指向）、去重、补标签和双链的计划；对话页和右栏有「理顺这一篇」「整理这个分组」「补标签和双链」三个按钮。",
       "verification": [
         "待方案批准"
       ],
-      "notes": "依赖 ai-001。方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（等批准）。"
+      "notes": "依赖 ai-001。方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（第 2 期用户 2026-11-27 批准）。"
     },
     {
       "id": "ai-003",

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import type { NoteStore } from "./store.ts";
 import { validateGroupName } from "./groups.ts";
 
@@ -16,6 +17,25 @@ export type Op =
 
 export const OP_KINDS = ["create", "append", "rewrite", "edit", "set_meta", "move", "trash"] as const;
 export type OpKind = (typeof OP_KINDS)[number];
+/**
+ * 计划里能写的动作：上面七种，再加 merge（ai-002）。
+ * merge 在规范化时展开成 create（合并后的新笔记）+ 每篇来源 trash + 其他笔记里指向来源的双链改成指向新标题（edit），
+ * 执行、撤销、计划卡片都沿用这几种动作，不另起一套。
+ */
+export const INPUT_KINDS = [...OP_KINDS, "merge"] as const;
+
+/** 把正文里指向 oldTitle 的双链（[[旧]]、[[旧|显示]]、[[旧#小节]]、![[旧]]）改成指向 newTitle */
+export function retargetLinks(body: string, oldTitle: string, newTitle: string): { body: string; count: number } {
+  if (!oldTitle.trim() || oldTitle.trim() === newTitle.trim()) return { body, count: 0 };
+  const escaped = oldTitle.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`(!?)\\[\\[\\s*${escaped}\\s*((?:#[^\\]|]*)?)(\\|[^\\]]*)?\\]\\]`, "giu");
+  let count = 0;
+  const next = body.replace(pattern, (_all, bang: string, anchor: string, alias: string | undefined) => {
+    count += 1;
+    return `${bang}[[${newTitle.trim()}${anchor ?? ""}${alias ?? ""}]]`;
+  });
+  return { body: next, count };
+}
 
 export type NormalizedOp = {
   index: number;
@@ -52,6 +72,8 @@ export class PlanError extends Error {
 }
 
 const MAX_OPS = 20;
+/** merge 会展开出多条动作，展开后的总数另设上限 */
+const MAX_EXPANDED_OPS = 60;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 /**
@@ -214,7 +236,7 @@ function readGroup(raw: unknown): string | undefined {
 }
 export function normalizePlan(
   raw: unknown,
-  deps: { store: NoteStore; notesRoot: string; now?: () => Date },
+  deps: { store: NoteStore; notesRoot: string; now?: () => Date; db?: DatabaseSync },
 ): NormalizedPlan {
   const now = deps.now ?? (() => new Date());
   const input = (raw ?? {}) as { summary?: unknown; ops?: unknown };
@@ -230,8 +252,12 @@ export function normalizePlan(
   for (const item of input.ops) {
     const op = (item ?? {}) as Record<string, unknown>;
     const rawKind = op.kind;
-    if (typeof rawKind !== "string" || !(OP_KINDS as readonly string[]).includes(rawKind)) {
-      throw new PlanError("BAD_OP", `不认识的动作类型：${String(rawKind)}（可用：${OP_KINDS.join(" / ")}）`);
+    if (typeof rawKind !== "string" || !(INPUT_KINDS as readonly string[]).includes(rawKind)) {
+      throw new PlanError("BAD_OP", `不认识的动作类型：${String(rawKind)}（可用：${INPUT_KINDS.join(" / ")}）`);
+    }
+    if (rawKind === "merge") {
+      ops.push(...expandMerge(op, deps, now, seenPaths));
+      continue;
     }
     const kind = rawKind as OpKind;
 
@@ -391,6 +417,9 @@ export function normalizePlan(
     });
   }
 
+  if (ops.length > MAX_EXPANDED_OPS) {
+    throw new PlanError("TOO_MANY", `展开后一共 ${ops.length} 个动作（合并会连带改其他笔记的双链），超过 ${MAX_EXPANDED_OPS}；请分几次提`);
+  }
   if (ops.length === 0) throw new PlanError("BAD_OP", "计划里没有实际改动（动作都被判定为空操作）");
 
   return {
@@ -399,4 +428,109 @@ export function normalizePlan(
     ops: ops.map((op, index) => ({ ...op, index })),
     createdAt: now().toISOString(),
   };
+}
+
+/**
+ * merge（ai-002）：几篇合成一篇。
+ * { kind: "merge", paths: [来源…], title, body, path?, tags?, group? }
+ * 展开成：新建合并后的笔记 → 来源各自移入回收站 → 其他笔记里指向来源标题的双链改成指向新标题。
+ * 标签缺省取来源的并集，分组缺省取第一篇来源的分组。
+ */
+function expandMerge(
+  op: Record<string, unknown>,
+  deps: { store: NoteStore; notesRoot: string; db?: DatabaseSync },
+  now: () => Date,
+  seenPaths: Set<string>,
+): NormalizedOp[] {
+  const paths = Array.isArray(op.paths) ? op.paths.map((item) => normalizeRelPath(String(item).trim())).filter(Boolean) : [];
+  const unique = [...new Set(paths)];
+  if (unique.length < 2) throw new PlanError("BAD_OP", "merge 至少要两篇来源（paths）");
+  const title = typeof op.title === "string" && op.title.trim() ? op.title.trim() : "";
+  if (!title) throw new PlanError("BAD_OP", "merge 缺少合并后的标题（title）");
+  const body = typeof op.body === "string" ? op.body : "";
+  if (!body.trim()) throw new PlanError("BAD_OP", "merge 缺少合并后的正文（body）");
+
+  const sources = unique.map((rel) => {
+    if (!isSafeNotePath(rel)) throw new PlanError("BAD_PATH", `路径不合法：${rel}`);
+    const current = readNote(deps.store, rel);
+    return { rel, current, title: current.title || path.posix.basename(rel, ".md") };
+  });
+
+  const target = typeof op.path === "string" && op.path.trim() ? normalizeRelPath(op.path.trim()) : `${localDate(now())}-${slug(title)}.md`;
+  if (!isSafeNotePath(target)) throw new PlanError("BAD_PATH", `路径不合法：${target}`);
+  if (seenPaths.has(target) || fs.existsSync(deps.store.absPath(target))) {
+    throw new PlanError("CONFLICT", `合并后的笔记路径已存在：${target}（换个 path 或标题）`);
+  }
+  seenPaths.add(target);
+
+  const tags = readTags(op.tags) ?? [...new Set(sources.flatMap((source) => source.current.tags))];
+  const group = readGroup(op.group) ?? (sources.find((source) => source.current.group)?.current.group || undefined);
+  const names = sources.map((source) => `《${source.title}》`).join("");
+  const out: NormalizedOp[] = [
+    {
+      index: 0,
+      kind: "create",
+      path: target,
+      title,
+      before: { exists: false, raw: "", hash: "" },
+      after: body,
+      ...diffStat("", body),
+      ...(tags.length ? { tags } : {}),
+      ...(group ? { group } : {}),
+      detail: `合并 ${sources.length} 篇：${names}`,
+    },
+  ];
+  for (const source of sources) {
+    out.push({
+      index: 0,
+      kind: "trash",
+      path: source.rel,
+      title: source.title,
+      before: { exists: true, raw: source.current.raw, hash: source.current.hash },
+      after: "",
+      add: 0,
+      del: source.current.body.split(/\r?\n/).length,
+      detail: `合并进《${title}》后移入回收站`,
+    });
+  }
+
+  // 其他笔记里指向来源的双链：改成指向新标题（来源自己要进回收站，不用改）
+  if (deps.db) {
+    const titles = sources.map((source) => source.title.toLowerCase()).filter((name) => name !== title.toLowerCase());
+    const sourcePaths = new Set(sources.map((source) => source.rel));
+    if (titles.length > 0) {
+      const marks = titles.map(() => "?").join(", ");
+      const rows = deps.db
+        .prepare(`SELECT DISTINCT n.path AS path FROM links l JOIN notes n ON n.id = l.src_id WHERE lower(l.target_title) IN (${marks})`)
+        .all(...titles) as Array<{ path: string }>;
+      for (const row of rows) {
+        if (sourcePaths.has(row.path)) continue;
+        let current;
+        try {
+          current = readNote(deps.store, row.path);
+        } catch {
+          continue;
+        }
+        let next = current.body;
+        let count = 0;
+        for (const source of sources) {
+          const result = retargetLinks(next, source.title, title);
+          next = result.body;
+          count += result.count;
+        }
+        if (count === 0) continue;
+        out.push({
+          index: 0,
+          kind: "edit",
+          path: row.path,
+          title: current.title || path.posix.basename(row.path, ".md"),
+          before: { exists: true, raw: current.raw, hash: current.hash },
+          after: next,
+          ...diffStat(current.body, next),
+          detail: `双链改指向《${title}》：${count} 处`,
+        });
+      }
+    }
+  }
+  return out;
 }

@@ -5,6 +5,7 @@ import type { NoteStore } from "./store.ts";
 import { search } from "./search.ts";
 import type { ToolSpec } from "./providers/types.ts";
 import { groupFilterSql } from "./groups.ts";
+import { findSimilar, linksOf, listGroups, listTags } from "./library.ts";
 
 /** 工具层错误：带上 code，便于测试与上层区分"模型参数错"和"库坏了"。 */
 export class ToolError extends Error {
@@ -18,6 +19,9 @@ export class ToolError extends Error {
 }
 
 const MAX_NOTE_BODY = 40_000;
+/** read_notes 一次最多几篇、总共最多多少字（ai-002） */
+const MAX_BATCH_READ = 10;
+const MAX_BATCH_CHARS = 60_000;
 const MAX_FILE_BYTES = 200_000;
 const DEFAULT_READ_LINES = 400;
 const IGNORED_DIRS = new Set(["node_modules", ".git", ".svn", "bin", "obj", "dist", ".venv", "__pycache__", ".superpowers"]);
@@ -83,7 +87,8 @@ export const PROPOSE_PLAN_SPEC: ToolSpec = {
     "- move：只改分组（group 写目标分组，空串表示移出分组）；",
     "- append：在末尾追加一段；",
     "- rewrite：给出完整新正文，只在要大改结构、大部分内容都要变时用；",
-    "- create：新建一篇；trash：移入回收站。",
+    "- create：新建一篇；trash：移入回收站；",
+    "- merge：把几篇重复的合成一篇（paths 给来源，title / body 给合并后的完整内容；来源进回收站，别处的双链自动改指向新标题）。",
   ].join("\n"),
   parameters: {
     type: "object",
@@ -95,10 +100,11 @@ export const PROPOSE_PLAN_SPEC: ToolSpec = {
         items: {
           type: "object",
           properties: {
-            kind: { type: "string", enum: ["create", "append", "rewrite", "edit", "set_meta", "move", "trash"] },
-            path: { type: "string", description: "笔记库内的相对路径，必须以 .md 结尾（create 可省略）" },
-            title: { type: "string", description: "create 的标题；edit / set_meta / rewrite 时表示把标题改成这个" },
-            body: { type: "string", description: "create / rewrite 时的完整 Markdown 正文（不含文件头）" },
+            kind: { type: "string", enum: ["create", "append", "rewrite", "edit", "set_meta", "move", "trash", "merge"] },
+            path: { type: "string", description: "笔记库内的相对路径，必须以 .md 结尾（create 可省略；merge 时是合并后新笔记的路径，可省略）" },
+            paths: { type: "array", items: { type: "string" }, description: "merge 的来源笔记路径（至少两篇）" },
+            title: { type: "string", description: "create / merge 的标题；edit / set_meta / rewrite 时表示把标题改成这个" },
+            body: { type: "string", description: "create / rewrite / merge 时的完整 Markdown 正文（不含文件头）" },
             text: { type: "string", description: "append 时要追加的文字" },
             edits: {
               type: "array",
@@ -133,7 +139,7 @@ export type Tools = {
   specs: ToolSpec[];
   run(name: string, args: unknown): Promise<ToolResult>;
   /** 计划规范化需要的依赖（与工具同一套路径，避免两处各配一次） */
-  planDeps: { store: NoteStore; notesRoot: string };
+  planDeps: { store: NoteStore; notesRoot: string; db?: DatabaseSync };
 };
 
 export function createTools(deps: {
@@ -209,6 +215,48 @@ export function createTools(deps: {
         required: ["path"],
       },
     },
+    // —— ai-002：看库的全貌 ——
+    {
+      name: "list_tags",
+      description: "列出库里全部标签和每个标签的篇数（从多到少）。打标签前先看这个，优先沿用已有的标签，不要造近义的新标签。",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      name: "list_groups",
+      description: "列出分组树（含子项目，如 Go 学习/并发）和每个分组的篇数，以及未分组的篇数。归类前先看这个，优先归到已有分组。",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      name: "get_links",
+      description: "一篇笔记的双链关系：它链出去的（outgoing）、链到它的（backlinks），以及正文里提到了它的标题却没加 [[双链]] 的笔记（unlinkedMentions，带上下文）。补双链时用。",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string", description: "笔记库内相对路径" } },
+        required: ["path"],
+      },
+    },
+    {
+      name: "find_similar",
+      description:
+        "找内容相近的笔记（去重、合并用）。给 path：和这一篇最像的几篇；只给 group：这个分组里两两最像的几对。score 是 0～1 的内容重合度，0.6 以上多半是重复。",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "和这一篇比" },
+          group: { type: "string", description: "只在这个分组（含子项目）里找" },
+          limit: { type: "number", description: "最多返回几条，默认 10，最多 30" },
+        },
+      },
+    },
+    {
+      name: "read_notes",
+      description: `一次读多篇笔记（最多 ${MAX_BATCH_READ} 篇），省得一篇篇读。返回每篇的完整正文与元信息，读不到的那篇给出原因。`,
+      parameters: {
+        type: "object",
+        properties: { paths: { type: "array", items: { type: "string" }, description: "笔记库内相对路径列表" } },
+        required: ["paths"],
+      },
+    },
   ];
 
   async function run(name: string, rawArgs: unknown): Promise<ToolResult> {
@@ -225,6 +273,20 @@ export function createTools(deps: {
           return readDir(args);
         case "read_file":
           return readFile(args);
+        case "list_tags": {
+          const tags = listTags(deps.db);
+          return { content: JSON.stringify(tags), summary: `${tags.length} 个标签` };
+        }
+        case "list_groups": {
+          const tree = listGroups(deps.db, deps.dataDir ?? "");
+          return { content: JSON.stringify(tree), summary: `${tree.groups.length} 个分组，未分组 ${tree.ungrouped} 篇` };
+        }
+        case "get_links":
+          return getLinks(args);
+        case "find_similar":
+          return similar(args);
+        case "read_notes":
+          return readNotes(args);
         default:
           return { content: `错误：没有这个工具 ${name}`, summary: `未知工具 ${name}` };
       }
@@ -313,11 +375,13 @@ export function createTools(deps: {
       body = `${body.slice(0, MAX_NOTE_BODY)}\n\n〔已截断：原文 ${parsed.body!.length} 字，只给了前 ${MAX_NOTE_BODY} 字〕`;
       truncated = true;
     }
+    // 标题、标签在文件头里（parsed.meta）。以前读的是 parsed.title / parsed.tags（不存在），AI 看到的标题是文件名、标签永远为空（ai-002 修）
+    const meta = (parsed.meta ?? {}) as { title?: unknown; tags?: unknown; created?: unknown };
     const payload = {
       path: note.relPath,
-      title: parsed.title ?? path.basename(note.relPath, ".md"),
-      tags: parsed.tags ?? [],
-      created: parsed.created ?? note.parsed.meta?.created ?? "",
+      title: (typeof meta.title === "string" && meta.title) || parsed.title || path.basename(note.relPath, ".md"),
+      tags: Array.isArray(meta.tags) ? meta.tags.map(String) : parsed.tags ?? [],
+      created: (typeof meta.created === "string" && meta.created) || parsed.created || "",
       updated: note.mtime,
       hash: note.hash,
       group: parsed.meta?.group ?? null,
@@ -327,6 +391,54 @@ export function createTools(deps: {
       content: JSON.stringify(payload),
       summary: `${payload.title} · ${body.length} 字${truncated ? "（已截断）" : ""}`,
     };
+  }
+
+  function getLinks(args: Record<string, unknown>): ToolResult {
+    const rel = typeof args.path === "string" ? args.path.trim().split("\\").join("/") : "";
+    if (!rel) return { content: "参数错误：缺少 path", summary: "缺少 path" };
+    const report = linksOf(deps.db, rel);
+    if (!report) throw new ToolError("NOT_FOUND", `笔记不存在：${rel}`);
+    return {
+      content: JSON.stringify(report),
+      summary: `${report.title}：链出 ${report.outgoing.length}、反链 ${report.backlinks.length}、未加链接的提及 ${report.unlinkedMentions.length}`,
+    };
+  }
+
+  function similar(args: Record<string, unknown>): ToolResult {
+    const rel = typeof args.path === "string" && args.path.trim() ? args.path.trim().split("\\").join("/") : undefined;
+    const group = typeof args.group === "string" && args.group.trim() ? args.group.trim() : undefined;
+    if (!rel && !group) return { content: "参数错误：path 和 group 至少给一个", summary: "缺少 path / group" };
+    const limit = clamp(Number(args.limit ?? 10), 1, 30);
+    const result = findSimilar(deps.db, { path: rel, group, limit });
+    if (rel) {
+      return { content: JSON.stringify(result.hits), summary: `和 ${rel} 相近的 ${result.hits.length} 篇` };
+    }
+    return { content: JSON.stringify(result.pairs), summary: `「${group}」里相近的 ${result.pairs.length} 对` };
+  }
+
+  function readNotes(args: Record<string, unknown>): ToolResult {
+    const paths = Array.isArray(args.paths) ? args.paths.map(String).filter((item) => item.trim()) : [];
+    if (paths.length === 0) return { content: "参数错误：缺少 paths", summary: "缺少 paths" };
+    if (paths.length > MAX_BATCH_READ) {
+      return { content: `参数错误：一次最多读 ${MAX_BATCH_READ} 篇，收到 ${paths.length}`, summary: "篇数太多" };
+    }
+    let total = 0;
+    const out: unknown[] = [];
+    for (const item of paths) {
+      if (total > MAX_BATCH_CHARS) {
+        out.push({ path: item, error: `这次读的总字数已超过 ${MAX_BATCH_CHARS}，这篇没给，请下次单独读` });
+        continue;
+      }
+      try {
+        const one = readNote({ path: item });
+        total += one.content.length;
+        out.push(JSON.parse(one.content));
+      } catch (err) {
+        out.push({ path: item, error: (err as Error).message });
+      }
+    }
+    const ok = out.filter((item) => !(item as { error?: string }).error).length;
+    return { content: JSON.stringify(out), summary: `读了 ${ok} / ${paths.length} 篇` };
   }
 
   function readDir(args: Record<string, unknown>): ToolResult {
@@ -375,7 +487,7 @@ export function createTools(deps: {
     return path.resolve(roots[0] ?? deps.notesRoot, rel);
   }
 
-  return { specs, run, planDeps: { store: deps.store, notesRoot: deps.notesRoot } };
+  return { specs, run, planDeps: { store: deps.store, notesRoot: deps.notesRoot, db: deps.db } };
 }
 
 function walk(
