@@ -1192,11 +1192,22 @@
       "priority": 7.2,
       "area": "ai",
       "status": "in_progress",
-      "evidence": [],
+      "evidence": [
+        "2026-11-27 server/library.ts：listTags（大小写合并）、listGroups（分组树含父 / 空分组）、linksOf（出链、反链、提到标题没加链接的地方带上下文）、findSimilar（字符三元组重合度，按较短那篇算，默认 ≥ 0.5；path 模式 / group 两两模式）；agent-tools 新增 list_tags / list_groups / get_links / find_similar / read_notes（≤ 10 篇、≤ 6 万字）",
+        "merge：expandMerge 展开成 create + 来源 trash + 别处双链改指向的 edit（retargetLinks 支持 [[旧]] / [[旧|别名]] / [[旧#节]] / ![[旧]]，标题按字面匹配）；标签取并集、分组取第一篇；展开后最多 60 条；执行 / 撤销 / 删除确认沿用原逻辑",
+        "系统提示放宽：整理时可按内容建议分组和标签（先看已有、优先沿用、新造的说理由），加看全貌工具和 merge 的规则",
+        "顺带修复：read_note 给 AI 的标题是文件名、标签永远为空（读的是不存在的 parsed.title / parsed.tags），改从 parsed.meta 读，加测试",
+        "整理配方：web/src/lib/ai-recipes.ts 三段要求（点名工具和动作）；右栏 AiPanel「整理」组点了由 App 存盘后带上路径 / 标题 / 分组，经 request 让对话页开新对话直接发送；对话页输入框上方三个按钮填进输入框并选中【】占位",
+        "测试：ai-library 8 条、ai-recipes 4 条；E2E 新增一步（右栏「整理这个分组」→ 新对话带分组发出 → 假模型 find_similar → merge 计划，卡片「新建 1 · 局部修改 1 · 移入回收站 2」与说明 → 勾选确认执行 → 别处双链改指向、来源进回收站、新笔记在原分组 → 撤销全部复原 → 对话页配方按钮填入并选中占位），截图 35-ai-merge-plan 看过",
+        "E2E 稳定性的最小修复：帮助一步在连读标题出现后立刻读章节，偶尔读到空列表，改成等章节到齐；ai-001 / ai-002 两步按计划说明文字找卡片（切新对话前页面上可能还留着上一个对话的卡片）。修后 E2E 连跑 3 轮全过",
+        "LANG=C.UTF-8 ./init.sh 全绿：678 个单元 / 接口测试 + 四个基准 + E2E 40 步"
+      ],
       "title": "AI 整理工具：标签 / 分组 / 双链 / 相似笔记 / 批量读，merge 动作，三个整理配方",
       "user_visible_behavior": "AI 能看到全部标签、分组树、双链关系和相似笔记，能提出归类、合并（双链自动改指向）、去重、补标签和双链的计划；对话页和右栏有「理顺这一篇」「整理这个分组」「补标签和双链」三个按钮。",
       "verification": [
-        "待方案批准"
+        "server/tests/ai-library.test.ts（五个工具、merge 展开 / 执行 / 撤销 / 参数校验、retargetLinks）、web/src/lib/ai-recipes.test.ts",
+        "scripts/e2e.mjs「AI 整理（ai-002）」一步",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
       "notes": "依赖 ai-001。方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（第 2 期用户 2026-11-27 批准）。"
     },

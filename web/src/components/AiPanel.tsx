@@ -4,6 +4,7 @@ import * as api from "../api.ts";
 import { REWRITE_MODES } from "../api.ts";
 import type { AiConfig, AiMode } from "../api.ts";
 import ProviderSettings from "./ProviderSettings.tsx";
+import { RECIPES, type RecipeId } from "../lib/ai-recipes.ts";
 import { aiAnnouncement } from "../lib/announce.ts";
 
 type Props = {
@@ -17,6 +18,8 @@ type Props = {
   onReplaceAll: (text: string) => void;
   /** 按模板规整（tpl-002）：App 打开预览面板，AI 只给分配方案 */
   onArrange?: () => void;
+  /** 整理配方（ai-002）：App 带上当前笔记去 AI 对话页开新对话 */
+  onRecipe?: (id: RecipeId) => void;
   focusSignal: number;
   /** 调 AI 前先落盘，保证服务端读到的是最新正文。 */
   beforeRun?: () => Promise<void>;
@@ -52,6 +55,7 @@ export default function AiPanel({
   onInsert,
   onReplaceAll,
   onArrange,
+  onRecipe,
   focusSignal,
   beforeRun,
 }: Props) {
@@ -299,6 +303,26 @@ export default function AiPanel({
           ) : null}
         </div>
       </div>
+
+      {onRecipe ? (
+        <div className="ai__group">
+          <span className="ai__grouplabel">整理（去 AI 对话页）</span>
+          <div className="ai__modes" role="group" aria-label="整理配方">
+            {RECIPES.map((recipe) => (
+              <button
+                key={recipe.id}
+                type="button"
+                className="btn btn--small ai__mode"
+                onClick={() => (configured ? onRecipe(recipe.id) : setSettingsOpen(true))}
+                disabled={configLoading || Boolean(configError) || !noteId}
+                title={`${recipe.hint}。会打开 AI 对话页开一个新对话，先出计划，你批准后才改`}
+              >
+                {recipe.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <p className="ai__context">
         {selectionLength > 0

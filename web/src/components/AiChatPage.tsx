@@ -6,10 +6,13 @@ import { aiAnnouncement } from "../lib/announce.ts";
 import Preview from "./Preview.tsx";
 import PlanCard from "./PlanCard.tsx";
 import ProviderSettings from "./ProviderSettings.tsx";
+import { GROUP_PLACEHOLDER, NOTE_PLACEHOLDER, RECIPES, recipePrompt, type RecipeId } from "../lib/ai-recipes.ts";
 
 type Props = {
   /** 计划执行/撤销后通知 App 刷新左侧列表与侧栏 */
   onNotesChanged: () => void;
+  /** 右栏 AI 的整理配方（ai-002）：nonce 变了就开一个新对话，把 text 直接发出去 */
+  request?: { text: string; nonce: number } | null;
 };
 
 type StreamState = {
@@ -32,7 +35,7 @@ function relative(iso: string): string {
   return `${Math.floor(diff / 86_400_000)} 天前`;
 }
 
-export default function AiChatPage({ onNotesChanged }: Props) {
+export default function AiChatPage({ onNotesChanged, request }: Props) {
   const confirm = useConfirm();
   const [chats, setChats] = useState<agent.ChatSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -193,10 +196,11 @@ export default function AiChatPage({ onNotesChanged }: Props) {
     setStream(null);
   };
 
-  const send = async () => {
-    const text = input.trim();
+  /** override：整理配方直接发送一段写好的要求；fresh 表示开新对话，不接在当前对话后面 */
+  const send = async (override?: { text: string; fresh?: boolean }) => {
+    const text = (override?.text ?? input).trim();
     if (!text || busy) return;
-    let target = chat;
+    let target = override?.fresh ? null : chat;
     if (!target) {
       try {
         target = await agent.createAgentChat({ providerId: providerId || providers?.activeId, model });
@@ -260,6 +264,35 @@ export default function AiChatPage({ onNotesChanged }: Props) {
         void loadChats();
       }
     }
+  };
+
+  // 右栏点了整理配方：服务商读到之后开新对话发出去；同一个 nonce 只发一次
+  const handledRequest = useRef(0);
+  useEffect(() => {
+    if (!request || !providers || request.nonce === handledRequest.current) return;
+    if (busy) {
+      setInput(request.text);
+      handledRequest.current = request.nonce;
+      return;
+    }
+    handledRequest.current = request.nonce;
+    void send({ text: request.text, fresh: true });
+    // send 每次渲染都是新函数，只跟着请求和服务商走
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request?.nonce, providers]);
+
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  /** 对话页里点配方：填进输入框，选中占位让人直接打字替换 */
+  const fillRecipe = (id: RecipeId) => {
+    const text = recipePrompt(id);
+    setInput(text);
+    window.setTimeout(() => {
+      const box = composerRef.current;
+      if (!box) return;
+      box.focus();
+      const mark = [NOTE_PLACEHOLDER, GROUP_PLACEHOLDER].map((item) => ({ item, at: text.indexOf(item) })).find((hit) => hit.at >= 0);
+      if (mark) box.setSelectionRange(mark.at, mark.at + mark.item.length);
+    }, 0);
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -405,7 +438,22 @@ export default function AiChatPage({ onNotesChanged }: Props) {
         ) : null}
 
         <footer className="agent__composer">
+          <div className="agent__recipes" role="group" aria-label="整理配方">
+            {RECIPES.map((recipe) => (
+              <button
+                key={recipe.id}
+                type="button"
+                className="agent__recipe"
+                title={`${recipe.hint}（填进输入框，把【】换成笔记标题或分组名再发送）`}
+                disabled={busy}
+                onClick={() => fillRecipe(recipe.id)}
+              >
+                {recipe.label}
+              </button>
+            ))}
+          </div>
           <textarea
+            ref={composerRef}
             value={input}
             rows={3}
             placeholder="说明你想怎么整理（Ctrl+Enter 发送）"

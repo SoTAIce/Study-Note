@@ -3687,6 +3687,31 @@ button.stat-card:hover {
   border-top: 1px solid var(--line);
 }
 
+/* 整理配方（ai-002）：输入框上方一排小按钮，点了把写好的要求填进输入框 */
+.agent__recipes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.agent__recipe {
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.agent__recipe:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: rgba(var(--accent-rgb), 0.4);
+}
+.agent__recipe:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .agent__composer textarea {
   width: 100%;
   resize: vertical;

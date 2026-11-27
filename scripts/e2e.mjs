@@ -2112,6 +2112,8 @@ try {
     await help.waitFor({ state: "detached" });
     await page.getByText("已生成 13 篇练习笔记").waitFor({ timeout: 5000 });
     await page.waitForFunction(() => document.querySelector(".book__title")?.textContent === "练习", null, { timeout: 5000 });
+    // 标题先于章节渲染出来：等章节到齐再读（以前直接读，偶尔读到空列表）
+    await until(async () => (await page.locator(".book__chapter-title").count()) >= 12, "连读章节没有在 8 秒内渲染出来");
     const chapters = await page.locator(".book__chapter-title").allTextContents();
     expect(chapters.length === 12 && chapters[0] === "手册：新建与保存" && chapters[11] === "手册：一键启动与更新", `连读章节：${JSON.stringify(chapters)}`);
     const practice = (await api(`/api/notes?group=${encodeURIComponent("使用手册/练习")}`)).items;
@@ -2241,7 +2243,7 @@ try {
       const input = page.getByPlaceholder("说明你想怎么整理（Ctrl+Enter 发送）");
       await input.fill("给这篇开头加个双链，再补标签");
       await page.getByRole("button", { name: "发送", exact: true }).click();
-      const card = page.locator(".plan-card").last();
+      const card = page.locator(".plan-card", { hasText: "给开头加一个双链，补上标签" });
       await card.waitFor({ timeout: 10000 });
       expect(seenTools[0].includes("propose_plan") && seenTools.length === 2, `应两轮：读笔记、提计划：${JSON.stringify(seenTools)}`);
       expect((await card.locator(".plan-card__meta").textContent()).includes("局部修改 1"), "卡片统计里应写「局部修改 1」");
@@ -2275,6 +2277,94 @@ try {
     } finally {
       await new Promise((resolve) => stub.close(resolve));
     }
+  });
+
+  await step("AI 整理（ai-002）：右栏「整理这个分组」带着分组去对话页开新对话，AI 查相似笔记后提合并计划，执行后合并、来源进回收站、别处双链改指向，可撤销；对话页配方按钮填进输入框", async () => {
+    const G = "AI 合并测试";
+    const dup = "Go 的 context 用来在一组 goroutine 之间传递取消信号和截止时间。超时用 WithTimeout，手动取消用 WithCancel。";
+    const make = (title, body, group) =>
+      page.evaluate(async (note) => {
+        const res = await fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(note) });
+        return res.json();
+      }, { title, body, group });
+    const a = await make("合并甲", `${dup}\n\n甲独有的一句。`, G);
+    const b = await make("合并乙", `${dup}\n\n乙独有的一句。`, G);
+    const ref = await make("引用合并甲", "复习时看 [[合并甲]] 和 [[合并乙|乙那篇]]。", null);
+    const refFile = path.join(notesDir, ref.relPath);
+    const refBefore = fs.readFileSync(refFile, "utf8");
+
+    const asked = [];
+    const stub = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        const request = JSON.parse(raw);
+        asked.push({ user: request.messages.find((msg) => msg.role === "user")?.content ?? "", tools: (request.tools ?? []).map((tool) => tool.function.name) });
+        const toolResult = request.messages.find((msg) => msg.role === "tool");
+        const call = toolResult
+          ? {
+              name: "propose_plan",
+              args: {
+                summary: "合并两篇重复的 context 笔记",
+                ops: [{ kind: "merge", paths: [a.relPath, b.relPath], title: "合并后的 context", body: `${dup}\n\n甲独有的一句。\n\n乙独有的一句。` }],
+              },
+            }
+          : { name: "find_similar", args: { group: G } };
+        const delta = { tool_calls: [{ index: 0, id: `call_${asked.length}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] };
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+      });
+    });
+    await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+    try {
+      await page.evaluate(async (baseUrl) => {
+        const res = await fetch("/api/config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ baseUrl, model: "stub-model" }) });
+        if (!res.ok) throw new Error(await res.text());
+      }, `http://127.0.0.1:${stub.address().port}`);
+
+      // 打开甲，在右栏点「整理这个分组」
+      await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
+      await page.locator(".note-row", { hasText: "合并甲" }).first().click();
+      await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "合并甲", null, { timeout: 5000 });
+      const aiPanel = page.locator(".ai");
+      if (!(await aiPanel.isVisible())) await page.keyboard.press("Control+j");
+      await aiPanel.getByRole("button", { name: "整理这个分组" }).click();
+
+      // 按这次计划的说明找卡片：切到新对话之前，页面上可能还留着上一个对话的计划卡片
+      await until(() => asked.length >= 2, `应两轮：查相似、提计划，实际 ${asked.length}`, 10000);
+      const card = page.locator(".plan-card", { hasText: "合并两篇重复的 context 笔记" });
+      await card.waitFor({ timeout: 10000 });
+      expect(asked.length === 2, `应两轮：查相似、提计划，实际 ${asked.length}`);
+      expect(asked[0].user.includes(`整理分组「${G}」`) && asked[0].user.includes("find_similar"), `发出去的要求应带上分组：${asked[0].user}`);
+      for (const tool of ["list_tags", "list_groups", "get_links", "find_similar", "read_notes"]) expect(asked[0].tools.includes(tool), `工具里应有 ${tool}`);
+      const meta = await card.locator(".plan-card__meta").textContent();
+      expect(meta.includes("新建 1") && meta.includes("局部修改 1") && meta.includes("移入回收站 2"), `合并应展开成新建 + 改双链 + 两篇进回收站：${meta}`);
+      const details = (await card.locator(".plan-op__detail").allTextContents()).join(" | ");
+      expect(details.includes("合并 2 篇：《合并甲》《合并乙》") && details.includes("双链改指向《合并后的 context》：2 处"), details);
+      await page.screenshot({ path: path.join(artifacts, "35-ai-merge-plan.png") });
+
+      await card.locator(".plan-card__danger input").check();
+      await card.getByRole("button", { name: "执行这批改动" }).click();
+      await card.locator(".plan-card__outcome").waitFor({ timeout: 5000 });
+      expect(fs.readFileSync(refFile, "utf8").includes("复习时看 [[合并后的 context]] 和 [[合并后的 context|乙那篇]]。"), "别处的双链应改指向新标题");
+      expect(!fs.existsSync(path.join(notesDir, a.relPath)) && !fs.existsSync(path.join(notesDir, b.relPath)), "来源应进回收站");
+      const merged = (await api("/api/notes")).items.find((n) => n.title === "合并后的 context");
+      expect(merged && merged.group === G, `合并后的笔记应在原分组：${JSON.stringify(merged)}`);
+
+      await card.getByRole("button", { name: "撤销整批" }).click();
+      await until(() => fs.readFileSync(refFile, "utf8") === refBefore && fs.existsSync(path.join(notesDir, a.relPath)), "撤销后应全部复原");
+
+      // 对话页的配方按钮：填进输入框，占位被选中
+      await page.getByRole("button", { name: "补标签和双链", exact: true }).first().click();
+      const box = page.getByPlaceholder("说明你想怎么整理（Ctrl+Enter 发送）");
+      expect((await box.inputValue()).includes("【笔记标题】"), "配方要求应填进输入框");
+      const selected = await box.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd));
+      expect(selected === "【笔记标题】", `占位应被选中，实际「${selected}」`);
+      await box.fill("");
+    } finally {
+      await new Promise((resolve) => stub.close(resolve));
+    }
+    await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
   });
 
   await step("外部编辑器写的文件头（块状 tags、aliases、未知键）在应用里编辑保存后原样保留", async () => {

@@ -4,6 +4,7 @@ import { listCards, type ReviewCounts } from "../review-api.ts";
 import type { BacklinksResult } from "../api.ts";
 import AiPanel from "./AiPanel.tsx";
 import Icon from "./Icon.tsx";
+import type { RecipeId } from "../lib/ai-recipes.ts";
 
 type Props = {
   backlinks: BacklinksResult | null;
@@ -25,6 +26,8 @@ type Props = {
     onReplaceAll: (text: string) => void;
     /** 打开「按模板规整」预览（tpl-002） */
     onArrange?: () => void;
+    /** 整理配方（ai-002） */
+    onRecipe?: (id: RecipeId) => void;
     focusSignal: number;
     beforeRun?: () => Promise<void>;
   };
@@ -158,6 +161,7 @@ export default function RightRail({
           onInsert={ai.onInsert}
           onReplaceAll={ai.onReplaceAll}
           onArrange={ai.onArrange}
+          onRecipe={ai.onRecipe}
           focusSignal={ai.focusSignal}
           beforeRun={ai.beforeRun}
         />

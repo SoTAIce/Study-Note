@@ -76,6 +76,7 @@ import { defaultImportGroup, hasImageItem, isFileDrag, pickMarkdown } from "./li
 import "./styles/app.css";
 import "./styles/content.css";
 import "./styles/reading.css";
+import { recipePrompt, type RecipeId } from "./lib/ai-recipes.ts";
 
 type Screen = "notes" | "trash" | "compose" | "ai" | "cards" | "book";
 type ToastKind = "info" | "ok" | "error";
@@ -88,6 +89,8 @@ export default function App() {
   const confirm = useConfirm();
   const [screen, setScreen] = useState<Screen>("notes");
   const [aiMounted, setAiMounted] = useState(false);
+  /** 右栏点了整理配方（ai-002）：交给 AI 对话页开新对话发出去 */
+  const [aiRequest, setAiRequest] = useState<{ text: string; nonce: number } | null>(null);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
@@ -190,6 +193,18 @@ export default function App() {
   // 连读（book-001）：正在读哪个分组；外部改了笔记时递增 bookTick 让连读整本重取
   const [bookGroup, setBookGroup] = useState<string | null>(null);
   const [bookTick, setBookTick] = useState(0);
+  /** 整理配方（ai-002）：先存盘，带上当前笔记的路径、标题、分组，切到 AI 对话页开新对话 */
+  async function runRecipe(id: RecipeId): Promise<void> {
+    const note = currentRef.current;
+    if (!note) return;
+    await doSave();
+    const text = recipePrompt(id, { path: note.relPath, title: draft.title || note.meta.title, group: note.meta.group ?? null });
+    setAiRequest((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
+    setAiMounted(true);
+    setScreen("ai");
+    setRailOpen(false);
+  }
+
   function openBook(group: string): void {
     void doSave();
     setNavOpen(false);
@@ -1734,6 +1749,7 @@ export default function App() {
         {aiMounted ? (
           <div className="screen-host" hidden={!aiVisible} aria-hidden={!aiVisible || undefined}>
             <AiChatPage
+              request={aiRequest}
               onNotesChanged={() => {
                 void loadList(filter);
                 void refreshSidebar();
@@ -2028,6 +2044,7 @@ export default function App() {
               onInsert: insertAiText,
               onReplaceAll: replaceWholeBody,
               onArrange: () => void openArrange(),
+              onRecipe: (id) => void runRecipe(id),
               focusSignal: aiFocusSignal,
               beforeRun: async () => {
                 await doSave();
