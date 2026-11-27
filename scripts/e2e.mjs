@@ -2358,8 +2358,10 @@ try {
       await page.getByRole("button", { name: "补标签和双链", exact: true }).first().click();
       const box = page.getByPlaceholder("说明你想怎么整理（Ctrl+Enter 发送）");
       expect((await box.inputValue()).includes("【笔记标题】"), "配方要求应填进输入框");
-      const selected = await box.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd));
-      expect(selected === "【笔记标题】", `占位应被选中，实际「${selected}」`);
+      // 选中占位是在填入之后的下一拍做的（等输入框渲染出新内容），这里等它完成
+      const selectedText = () => box.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd));
+      await until(async () => (await selectedText()) === "【笔记标题】", "占位应被选中");
+      expect((await selectedText()) === "【笔记标题】", `占位应被选中，实际「${await selectedText()}」`);
       await box.fill("");
     } finally {
       await new Promise((resolve) => stub.close(resolve));
