@@ -301,3 +301,47 @@ export function arrangeMessages(
     { role: "user", content: user },
   ];
 }
+
+// —— 自由整理（ai-003）：允许 AI 重写，字面会变，靠 coverage.ts 核对有没有丢硬信息 ——
+
+/** 发给模型的消息：按模板的小节把整篇重写成结构清楚的笔记，只回正文 */
+export function freeArrangeMessages(
+  template: NoteTemplate,
+  body: string,
+  noteTitle: string,
+): Array<{ role: "system" | "user"; content: string }> {
+  const outline = template.sections
+    .map((section) => (section.hint ? `- ${section.title}：${section.hint}` : `- ${section.title}`))
+    .join("\n");
+  const system = [
+    "你是笔记整理助手。把用户的笔记按给定模板的小节重新整理成结构清楚的笔记。",
+    "可以做：拆开过长的段落、把口语和零散的句子理顺、合并重复的话、在小节里补 ### 小标题、把并列的内容改成列表。",
+    "必须做到：",
+    `- 用模板的小节作为 ## 标题，按给出的顺序，标题原样照抄；某个小节原文里没有内容就写一行「${TODO_MARK}」；放不进任何小节的内容放进最后的「## ${OTHER_SECTION}」；`,
+    "- 不丢任何信息：数字、代码块（原样照抄，包括语言标记）、行内代码、链接、[[双链]]、#标签、图片、英文术语都要保留；",
+    "- 不编造原文没有的事实、例子或结论；",
+    "- 只输出整理后的正文 Markdown，不要文件头、不要解释、不要用代码围栏包住整篇。",
+    ...(template.prompt ? ["", `模板的额外要求：${template.prompt}`] : []),
+  ].join("\n");
+  const user = [`笔记标题：${noteTitle || "（未命名）"}`, `模板「${template.name}」的小节：\n${outline}`, `笔记正文：\n\n${body}`].join("\n\n");
+  return [
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+}
+
+/** 模型回复 → 正文：去掉偶尔包在整篇外面的代码围栏和开头的客套话 */
+export function cleanFreeReply(reply: string): string {
+  let text = reply.trim();
+  // 整篇被围栏包住，前面可以有一两行很短的开场白（「好的，整理如下：」）
+  const fenced = text.match(/^([^\n]{0,40}\n?[^\n]{0,40}?)```(?:markdown|md)?[ \t]*\n([\s\S]*?)\n?```$/i);
+  if (fenced && !fenced[1].includes("```")) text = fenced[2].trim();
+  const firstHeading = text.search(/^## /m);
+  // 第一个 ## 之前只有一两行短话（「好的，整理如下：」）就去掉
+  if (firstHeading > 0) {
+    const lead = text.slice(0, firstHeading).trim();
+    if (lead.split("\n").length <= 2 && [...lead].length <= 40) text = text.slice(firstHeading);
+  }
+  if (!text) throw new ArrangeError("模型没给出整理后的正文");
+  return `${text}\n`;
+}

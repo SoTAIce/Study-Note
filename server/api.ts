@@ -999,6 +999,7 @@ export function createApi(deps: ApiDeps) {
             note: { title: stored.parsed.meta.title, body: stored.parsed.body, hash: stored.hash },
             templateName,
             baseHash: typeof payload.baseHash === "string" ? payload.baseHash : undefined,
+            mode: payload.mode === "free" ? "free" : "strict",
             fetchImpl: deps.aiFetch,
             signal: controller.signal,
             record: (model, output) =>

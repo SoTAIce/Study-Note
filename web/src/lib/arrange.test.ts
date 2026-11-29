@@ -4,6 +4,8 @@ import {
   ArrangeError,
   arrangeMessages,
   assemble,
+  cleanFreeReply,
+  freeArrangeMessages,
   extractJsonObject,
   parsePlan,
   splitBlocks,
@@ -185,4 +187,24 @@ test("发给模型的消息：带小节名、编号块，长块只给开头", ()
   assert.match(user.content, /\[0\]（标题）\n## 标题/);
   assert.match(user.content, /后面省略/);
   assert.ok(user.content.length < 1000);
+});
+
+test("cleanFreeReply（ai-003）：去掉整篇外层围栏（含开头一两行客套话）；正文里的代码块不动；空的报错", () => {
+  assert.equal(cleanFreeReply("## 背景\n\n正文\n"), "## 背景\n\n正文\n");
+  assert.equal(cleanFreeReply("```markdown\n## 背景\n\n正文\n```"), "## 背景\n\n正文\n");
+  assert.equal(cleanFreeReply("好的，整理如下：\n```md\n## 背景\n\n正文\n```"), "## 背景\n\n正文\n");
+  assert.equal(cleanFreeReply("好的：\n\n## 背景\n\n正文"), "## 背景\n\n正文\n");
+  const withCode = "## 关键代码\n\n```ts\nx()\n```";
+  assert.equal(cleanFreeReply(withCode), `${withCode}\n`, "正文里的代码块不是外层围栏");
+  assert.throws(() => cleanFreeReply("```\n\n```"), ArrangeError);
+});
+
+test("freeArrangeMessages（ai-003）：小节和提示照抄、整篇正文发过去、写明不能丢的东西；带上模板的额外要求", () => {
+  const template: NoteTemplate = { name: "读书", sections: [{ title: "要点", hint: "三句话" }, { title: "疑问", hint: "" }], prompt: "用中文" };
+  const [system, user] = freeArrangeMessages(template, "原文 42", "某书");
+  assert.match(system.content, /数字、代码块（原样照抄/);
+  assert.match(system.content, /「## 其他」/);
+  assert.match(system.content, /模板的额外要求：用中文/);
+  assert.match(user.content, /- 要点：三句话\n- 疑问/);
+  assert.ok(user.content.endsWith("笔记正文：\n\n原文 42"));
 });

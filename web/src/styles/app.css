@@ -5483,6 +5483,67 @@ button.stat-card:hover {
   min-width: 0;
   min-height: 0;
 }
+/* 自由整理的核对结果（ai-003） */
+.arrange__coverage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.arrange__coverage p {
+  margin: 0;
+  color: var(--text-dim);
+}
+.arrange__coverage.is-ok {
+  border: 1px solid rgba(var(--ok-rgb), 0.35);
+  background: rgba(var(--ok-rgb), 0.08);
+}
+.arrange__coverage.is-ok strong {
+  color: var(--ok);
+}
+.arrange__coverage.is-missing {
+  border: 1px solid rgba(var(--warn-rgb), 0.35);
+  background: rgba(var(--warn-rgb), 0.08);
+}
+.arrange__coverage.is-missing strong {
+  color: var(--warn);
+}
+.arrange__coverage .btn {
+  align-self: flex-start;
+}
+.arrange__missing {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.arrange__missing li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+.arrange__kind {
+  flex: none;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--warn);
+  border: 1px solid rgba(var(--warn-rgb), 0.35);
+  border-radius: 4px;
+}
+.arrange__accept {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--warn);
+}
+
 .arrange__sections {
   display: flex;
   flex-direction: column;

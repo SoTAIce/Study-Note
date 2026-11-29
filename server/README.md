@@ -36,6 +36,7 @@ data/notes/*.md  ──(唯一真源)──►  store.ts  ──►  indexer.ts 
 | `config.ts` / `net.ts` / `sse.ts` | 配置读写、网络错误翻译、SSE | `config.ts` 读出来是明文、写盘前加密（sec-001），原子写；只替换传进来的顶层段，其余段按文件原文保留；`migrateSecrets` 启动时把明文改成密文，`secretStatus` 给 `GET /api/secrets/status` |
 | `ai-runtime.ts` | 应用内 AI 用哪个模型（ai-001）：`loadActiveAi` 取服务商配置里当前选中的那个（没保存过服务商时 `loadProviders` 把旧的 AI 网关配置当成一个服务商）；`streamActiveAi` 只要文字的一次生成，OpenAI 兼容走 `ai.ts` 的 `streamAi`，Anthropic / Gemini 走各自的适配器 | 右栏 AI（`POST /api/ai/:mode`）、按模板规整、生成模板都经它；`GET /api/config` 报当前服务商，`PUT /api/config` 在已保存服务商时改的是当前那个 |
 | `library.ts` | 给 AI 看库的全貌（ai-002）：`listTags`（大小写合并、按篇数排）、`listGroups`（分组树含父分组和空分组、篇数含子项目）、`linksOf`（出链、反链、提到标题却没加链接的地方）、`findSimilar`（字符三元组重合度，按较短那篇算；给 path 找最像的几篇，给 group 找两两最像的几对，默认 0.5 以上才报） | 只读 SQLite 索引，不碰 .md；不加依赖、不上向量库；分组内两两比最多取 200 篇 |
+| `arrange.ts` | 按模板规整（tpl-002）：严格模式切块 → AI 只回分配方案 → 逐字拼好；ai-003 起有自由模式（`mode: "free"`）：`freeArrangeMessages` 让 AI 按模板重写整篇，`cleanFreeReply` 去外层围栏和客套话，`web/src/lib/coverage.ts` 的 `checkCoverage` 核对丢掉的硬信息，结果里带 `missing` | 都不写盘，只出预览；应用由前端走 AI 整篇替换（存历史、可撤销） |
 | `secrets.ts` | 密钥加密存放（sec-001）：任何层级叫 `apiKey` / `appPassword` 的字段存成 `enc:v1:<钥匙指纹>:<iv>:<tag>:<密文>`（AES-256-GCM，`node:crypto`）；钥匙文件在 `%APPDATA%\StudyNotes\secret.key`（其他系统 `~/.config/study-notes/`，`STUDY_SECRET_DIR` 可改），第一次加密时才生成 | 钥匙每次现读，不缓存；解不开（钥匙不在 / 不对 / 密文被改）当空串，不会把密文当 Key 发出去；明文没变就沿用原密文；测试和 E2E 一律把钥匙目录指到临时目录（`server/tests/setup-env.ts`） |
 | `events.ts` | 笔记变化推送（`GET /api/events`）的合并：300ms 一批、同一路径留最后一次、超过 100 条改发 resync | 事件由 `Indexer.onChange` 发出（外部编辑和应用自己的写入都走这里），只说哪篇变了，不带正文 |
 

@@ -2185,7 +2185,7 @@ export default function App() {
           templates={templates?.templates ?? []}
           initialTemplate={arrange.initialTemplate}
           currentBody={arrange.body}
-          run={(template, signal) => api.arrangeNote(current.id, template, hashRef.current || null, signal)}
+          run={(template, signal, mode) => api.arrangeNote(current.id, template, hashRef.current || null, signal, mode)}
           onApply={applyArrange}
           onClose={() => setArrange(null)}
         />

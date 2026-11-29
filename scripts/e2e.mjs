@@ -2369,6 +2369,70 @@ try {
     await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
   });
 
+  await step("自由整理（ai-003）：规整选「自由」→ AI 按模板重写 → 核对列出丢掉的代码块、不能直接应用 → 一键补回「其他」→ 核对通过 → 应用落盘", async () => {
+    const original = "随手记：旧方案太慢，查询要 1200ms。\n\n后来加了 `LRU` 缓存，见 [[缓存设计]]。\n\n```ts\ncache.set(key, value)\n```";
+    const rewritten = "## 背景\n\n旧方案查询太慢（1200ms）。\n\n## 设计\n\n- 引入 `LRU` 缓存，详见 [[缓存设计]]\n\n## 踩坑\n\n待补\n\n## 待办\n\n待补";
+    let sent = "";
+    const stub = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        sent = JSON.parse(raw).messages.map((msg) => msg.content).join("\n");
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: `好的：\n\`\`\`markdown\n${rewritten}\n\`\`\`` } }] })}\n\ndata: [DONE]\n\n`);
+      });
+    });
+    await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+    try {
+      await page.evaluate(async (baseUrl) => {
+        const res = await fetch("/api/config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ baseUrl, model: "stub-model" }) });
+        if (!res.ok) throw new Error(await res.text());
+      }, `http://127.0.0.1:${stub.address().port}`);
+      const created = await page.evaluate(async (body) => {
+        const res = await fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "自由整理测试", body, template: null }) });
+        return res.json();
+      }, original);
+      const file = path.join(notesDir, created.relPath);
+
+      await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
+      await page.locator(".note-row", { hasText: "自由整理测试" }).first().click();
+      await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "自由整理测试", null, { timeout: 5000 });
+      const aiPanel = page.locator(".ai");
+      if (!(await aiPanel.isVisible())) await page.keyboard.press("Control+j");
+      await aiPanel.getByRole("button", { name: "按模板规整" }).click();
+      const dialog = page.getByRole("dialog", { name: "按模板规整" });
+      await dialog.waitFor();
+      await dialog.getByRole("radio", { name: "自由" }).click();
+      expect((await dialog.textContent()).includes("AI 按模板重写整篇"), "选自由后说明换成自由整理的");
+      await dialog.getByRole("button", { name: "开始规整" }).click();
+
+      const report = dialog.locator(".arrange__coverage");
+      await report.waitFor({ timeout: 8000 });
+      expect(sent.includes("不丢任何信息") && sent.includes("cache.set(key, value)"), "自由整理把整篇正文和规则发给模型");
+      expect((await report.textContent()).includes("新稿里少了 1 处"), `应核对出少了代码块：${await report.textContent()}`);
+      expect((await report.locator(".arrange__kind").first().textContent()) === "代码块", "缺的是代码块");
+      const apply = dialog.getByRole("button", { name: "应用", exact: true });
+      expect(await apply.isDisabled(), "缺着内容、没勾确认时不能应用");
+      await page.screenshot({ path: path.join(artifacts, "36-arrange-free-missing.png") });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.waitForTimeout(300); // 等主题过渡动画结束
+      await page.screenshot({ path: path.join(artifacts, "36-arrange-free-missing-dark.png") });
+      await page.emulateMedia({ colorScheme: "light" });
+
+      await report.getByRole("button", { name: "把缺的原文补到「其他」" }).click();
+      await dialog.locator(".arrange__coverage.is-ok").waitFor({ timeout: 3000 });
+      expect(!(await apply.isDisabled()), "补回后核对通过，可以应用");
+      await apply.click();
+      await dialog.waitFor({ state: "detached" });
+      await until(() => {
+        const text = fs.readFileSync(file, "utf8");
+        return text.includes("## 背景\n\n旧方案查询太慢（1200ms）。") && text.includes("## 其他\n\n```ts\ncache.set(key, value)\n```");
+      }, "应用后文件里应是重写的正文，代码块补在「其他」里");
+    } finally {
+      await new Promise((resolve) => stub.close(resolve));
+    }
+  });
+
   await step("外部编辑器写的文件头（块状 tags、aliases、未知键）在应用里编辑保存后原样保留", async () => {
     const file = path.join(notesDir, "obsidian-style.md");
     const head = "---\ntitle: Obsidian 写的笔记\naliases:\n  - 黑曜石\ntags:\n  - 读书\n  - 复习\ncssclass: wide\n---\n";

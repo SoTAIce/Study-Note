@@ -1217,14 +1217,22 @@
       "id": "ai-003",
       "priority": 7.3,
       "area": "ai",
-      "status": "not_started",
-      "evidence": [],
+      "status": "in_progress",
+      "evidence": [
+        "2026-11-29 web/src/lib/coverage.ts：extractFacts（代码块、行内代码、网址、双链、图片、标签、两位以上 / 小数 / 百分比数字、三字母以上英文术语）、checkCoverage（不分大小写、不计空白，双链只看目标，带原文段落和段序号）、restoreMissing（按原文顺序去重补到「其他」末尾，没有就新建）",
+        "server/arrange.ts 自由模式：freeArrangeMessages（小节照抄、不丢硬信息、不编造、带模板额外要求）、cleanFreeReply（去外层围栏和短客套话，空就 422），结果带 mode 和 missing；严格模式结果标 strict、missing 为空；POST /api/ai/arrange 收 mode",
+        "前端 ArrangeDialog：严格 / 自由切换（切换回到选模板，不自动开跑）；自由模式左边是核对结果（通过 / 缺 N 处列表）、一键补回后重新核对；还缺着要勾选确认才能应用；应用沿用 AI 整篇替换（存历史、可撤销）",
+        "测试：coverage 4 条、arrange 新增 2 条、arrange-api 新增 2 条；E2E 新增一步（选自由 → 假模型重写漏了代码块 → 核对列出「代码块」、应用不可点 → 补回 → 核对通过 → 应用后文件里是重写正文且代码块在「其他」）；截图 36-arrange-free-missing（浅色 + 深色，深色等过渡动画）看过",
+        "LANG=C.UTF-8 ./init.sh 全绿：686 个单元 / 接口测试 + 四个基准 + E2E 41 步；另连跑 2 轮 E2E 全过"
+      ],
       "title": "按模板规整加「自由整理」模式 + 自动核对缺失内容",
       "user_visible_behavior": "规整可选严格（原文不改）或自由（拆段、理顺、补小标题）；自由模式预览里列出新稿缺掉的数字、代码、链接、标签等，可一键补回。",
       "verification": [
-        "待方案批准"
+        "web/src/lib/coverage.test.ts、web/src/lib/arrange.test.ts（cleanFreeReply / freeArrangeMessages）、server/tests/arrange-api.test.ts（自由模式）",
+        "scripts/e2e.mjs「自由整理（ai-003）」一步",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "notes": "依赖 ai-001。方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（等批准）。"
+      "notes": "依赖 ai-001。方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（第 3 期用户 2026-11-29 批准）。"
     }
   ]
 }

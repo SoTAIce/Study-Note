@@ -180,3 +180,40 @@ test("模型什么都没回：502；没配置 AI：503 提示先去设置", asyn
     else fs.writeFileSync(configPath, saved);
   }
 });
+
+test("自由整理（ai-003）：AI 按模板重写整篇，去掉外层围栏和客套话；核对出丢掉的硬信息；不写盘；严格模式结果标 strict", async () => {
+  const original = ["随手记：旧方案太慢，查询要 1200ms。", "", "后来用了 `LRU` 缓存，见 [[缓存设计]]。", "", "```ts", "cache.set(key, value)", "```"].join("\n");
+  const note = await createNote(original);
+  reply = "好的，整理如下：\n```markdown\n## 背景\n\n旧方案查询太慢（1200ms）。\n\n## 设计\n\n- 引入 `LRU` 缓存，详见 [[缓存设计]]\n\n## 关键代码\n\n待补\n```";
+  requests.length = 0;
+  const before = snapshotDisk();
+  const { status, body } = await arrange({ id: note.id, template: "实现详情", baseHash: note.hash, mode: "free" });
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.mode, "free");
+  assert.equal(body.body, "## 背景\n\n旧方案查询太慢（1200ms）。\n\n## 设计\n\n- 引入 `LRU` 缓存，详见 [[缓存设计]]\n\n## 关键代码\n\n待补\n");
+  const missing = body.missing as Array<{ kind: string; text: string; source: string }>;
+  assert.deepEqual(missing.map((item) => item.kind), ["code"], "只丢了代码块");
+  assert.equal(missing[0].source, "```ts\ncache.set(key, value)\n```");
+  const [system, user] = requests[0].messages;
+  assert.match(system.content, /不丢任何信息/);
+  assert.match(system.content, /用模板的小节作为 ## 标题/);
+  assert.ok(user.content.includes(original), "自由整理把整篇正文发给模型");
+  assert.match(user.content, /- 关键代码/);
+  assert.deepEqual(snapshotDisk(), before, "自由整理也只出预览");
+
+  reply = '{"背景": [0], "设计": [1], "关键代码": [2]}';
+  const strict = await arrange({ id: note.id, template: "实现详情", baseHash: note.hash });
+  assert.equal(strict.status, 200);
+  assert.equal(strict.body.mode, "strict");
+  assert.deepEqual(strict.body.missing, []);
+});
+
+test("自由整理（ai-003）：模型什么正文都没给（只有客套话被去掉后为空）→ 422，不写盘", async () => {
+  const note = await createNote("一些内容 2048 字节");
+  reply = "```\n\n```";
+  const before = snapshotDisk();
+  const { status, body } = await arrange({ id: note.id, template: "实现详情", baseHash: note.hash, mode: "free" });
+  assert.equal(status, 422, JSON.stringify(body));
+  assert.equal(body.code, "ARRANGE_INVALID");
+  assert.deepEqual(snapshotDisk(), before);
+});

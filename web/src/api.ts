@@ -5,6 +5,7 @@
 
 import { fileNameFromDisposition, type ExportLayout } from "./lib/export.ts";
 import type { IndexChanges } from "./lib/save-plan.ts";
+import type { Missing } from "./lib/coverage.ts";
 
 /** index：连读的目录笔记（book-001） */
 export type NoteType = "note" | "idea" | "source" | "index";
@@ -489,7 +490,13 @@ export function putAiConfig(patch: AiConfigPatch): Promise<AiConfig> {
 }
 
 /** 采纳建议后尽力回写 ai_calls.inserted；失败不影响插入本身。 */
+export type ArrangeMode = "strict" | "free";
+
 export type ArrangeResult = {
+  /** strict：原文逐字搬、只分小节；free：AI 按模板重写（ai-003） */
+  mode: ArrangeMode;
+  /** free 模式：原文里有、新稿里找不到的硬信息 */
+  missing: Missing[];
   template: string;
   baseHash: string;
   blocks: Array<{ index: number; kind: string; text: string; level: number }>;
@@ -504,10 +511,11 @@ export function arrangeNote(
   template: string,
   baseHash: string | null,
   signal?: AbortSignal,
+  mode: ArrangeMode = "strict",
 ): Promise<ArrangeResult> {
   return request<ArrangeResult>("/ai/arrange", {
     method: "POST",
-    body: jsonBody({ id, template, ...(baseHash ? { baseHash } : {}) }),
+    body: jsonBody({ id, template, mode, ...(baseHash ? { baseHash } : {}) }),
     signal,
   });
 }
