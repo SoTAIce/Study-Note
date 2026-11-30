@@ -426,3 +426,4 @@
 - 验证：`./init.sh` 全绿（697 + 四个基准 + E2E 42 步），另连跑 2 轮 E2E 全过。ai-007 的效果要用真实模型复测。
 - CI：run 46375813903（34cb047）Ubuntu + Windows 全绿；34cb047 已并入 main。
 - 用户：删掉 Gemini 推到 main 的 docs/新功能使用文档.md（和内置使用手册重复），并删掉 test-report 分支。分支内容（测试报告与截图）此前已合进开发分支和 main，删分支不丢内容；报告文件 docs/测试报告-2026-11-29-ai-organize.md 保留（功能清单的证据引用它）。
+- 用户已在 GitHub 上删掉 test-report 分支（本会话推送权限只到开发分支，删不了）。删使用文档的提交 c145814：CI run 46403658102 Ubuntu + Windows 全绿，已并入 main。
