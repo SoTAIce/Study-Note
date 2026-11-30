@@ -1234,6 +1234,58 @@
         "./init.sh 全绿 + CI 两平台全绿"
       ],
       "notes": "依赖 ai-001。方案：docs/superpowers/specs/2026-11-27-ai-organize-design.md（第 3 期用户 2026-11-29 批准）。"
+    },
+    {
+      "id": "ai-004",
+      "priority": 7.4,
+      "area": "ai",
+      "title": "同一计划里改同一篇的多条动作合成一条（含合并自动展开的改双链），不再自己和自己冲突",
+      "user_visible_behavior": "AI 在一个计划里对同一篇既改双链又补标签又改正文时，执行全部生效，不再出现「在执行前被改过」被跳过；同一篇既要删又要改时，计划阶段就拒绝并让模型改。改写 / 追加动作在卡片上显示笔记标题而不是文件名。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 / 5.3 / 5.4 节和建议 1、5（rewrite 标题显示文件名）。代码核实：normalizePlan 每条动作都拿磁盘原文算，同一路径第二条起执行时 baseHash 不符被判 conflict；agent-plan.test.ts「append / rewrite 的 group 也保留在计划里」断言的正是两条分开的旧行为，修复时需随行为改成断言合成后的结果。"
+    },
+    {
+      "id": "ai-005",
+      "priority": 7.5,
+      "area": "ai",
+      "title": "自由规整：小节标题严格照抄模板（不把提示说明拼进标题）、同一信息不在多个小节重复",
+      "user_visible_behavior": "自由模式整理后的小节标题和模板一字不差（不会变成「## 背景：为什么做、要解决什么问题」）；同一段内容不在背景和踩坑里各写一遍。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.1 节（A3）、第 6 节第 2、3 条和建议 2。打算：提示词强调标题逐字照抄、不重复；服务端把「## 小节名：…」「## 小节名（…）」清洗回「## 小节名」。"
+    },
+    {
+      "id": "ai-006",
+      "priority": 7.6,
+      "area": "ai",
+      "title": "整理分组时顺带看未分组的笔记；合并可以合到其中一篇已有笔记上",
+      "user_visible_behavior": "「整理这个分组」会把未分组里明显属于这个分组的笔记一并建议移进来；AI 想把两篇重复的合并进其中一篇时直接可以（那篇换成合并后的内容，其余进回收站），不用报错重来。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 节问题 1、5.3 节问题 3 和建议 3、4。"
+    },
+    {
+      "id": "ai-007",
+      "priority": 7.7,
+      "area": "ai",
+      "title": "AI 计划的说明要和实际动作一致；不改用户没要求的地方",
+      "user_visible_behavior": "计划的说明里写清这一批改了哪几篇、哪几篇留到下一批；AI 不再顺手往别的笔记里加原文没有的句子。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 节问题 3、5.3 节问题 1 和建议 5。主要靠提示词；另考虑在计划卡片上列出「这批动到的笔记」，方便对照说明。"
     }
   ]
 }
