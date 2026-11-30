@@ -26,6 +26,14 @@ test("有当前笔记：带上标题和路径；点名该用的工具和动作",
   assert.match(links, /不要改写正文/);
 });
 
+test("整理有分组的：顺带看未分组里属于这个分组的（ai-006）；要求 summary 写清改了哪几篇、留到下一批的（ai-007）", () => {
+  const prompt = recipePrompt("organize-group", { path: "go/ctx.md", title: "context", group: "Go 学习" });
+  assert.match(prompt, /再用 list_notes（group 传 "none"）看一眼未分组的笔记/);
+  assert.match(prompt, /未分组里属于这个分组的也 move 进来/);
+  assert.match(prompt, /可以合并进其中一篇/);
+  assert.match(prompt, /写明哪几篇留到下一批/);
+});
+
 test("当前笔记没分组：整理的是未分组的笔记（list_notes 传 none）", () => {
   const prompt = recipePrompt("organize-group", { path: "a.md", title: "a", group: null });
   assert.match(prompt, /^整理未分组的笔记/);

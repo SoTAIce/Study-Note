@@ -88,12 +88,15 @@ export const PROPOSE_PLAN_SPEC: ToolSpec = {
     "- append：在末尾追加一段；",
     "- rewrite：给出完整新正文，只在要大改结构、大部分内容都要变时用；",
     "- create：新建一篇；trash：移入回收站；",
-    "- merge：把几篇重复的合成一篇（paths 给来源，title / body 给合并后的完整内容；来源进回收站，别处的双链自动改指向新标题）。",
+    "- merge：把几篇重复的合成一篇（paths 给来源，title / body 给合并后的完整内容；别处的双链自动改指向新标题）。path 省略 = 新建一篇、来源全部进回收站；path 写成来源里的某一篇 = 合并进那篇（它换成合并后的内容），其余来源进回收站。合并会自动改别处的双链，被合并、被改链的笔记不用再单独写动作。",
   ].join("\n"),
   parameters: {
     type: "object",
     properties: {
-      summary: { type: "string", description: "一句话说明这批改动要达成什么，用户会先看到它" },
+      summary: {
+        type: "string",
+        description: "说明这批改动：要达成什么、改了哪几篇（和 ops 一一对得上），有没有留到下一批的（写明是哪几篇）。用户先看到它，不能写 ops 里没有的改动",
+      },
       ops: {
         type: "array",
         description: "要执行的动作",
@@ -101,7 +104,7 @@ export const PROPOSE_PLAN_SPEC: ToolSpec = {
           type: "object",
           properties: {
             kind: { type: "string", enum: ["create", "append", "rewrite", "edit", "set_meta", "move", "trash", "merge"] },
-            path: { type: "string", description: "笔记库内的相对路径，必须以 .md 结尾（create 可省略；merge 时是合并后新笔记的路径，可省略）" },
+            path: { type: "string", description: "笔记库内的相对路径，必须以 .md 结尾（create 可省略；merge 时省略 = 新建一篇，写成某一篇来源 = 合并进那篇）" },
             paths: { type: "array", items: { type: "string" }, description: "merge 的来源笔记路径（至少两篇）" },
             title: { type: "string", description: "create / merge 的标题；edit / set_meta / rewrite 时表示把标题改成这个" },
             body: { type: "string", description: "create / rewrite / merge 时的完整 Markdown 正文（不含文件头）" },

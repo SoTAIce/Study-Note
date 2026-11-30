@@ -233,7 +233,7 @@ test("create 带 group 会被写进计划；非法组名判 BAD_OP", () => {
   }
 });
 
-test("append / rewrite 的 group 也保留在计划里", () => {
+test("append / rewrite 的 group 也保留在计划里（同一篇的两条合成一条，取最后的分组）", () => {
   const { store, cleanup } = makeStore();
   try {
     const note = store.create({ title: "已有", body: "原文" });
@@ -247,8 +247,13 @@ test("append / rewrite 的 group 也保留在计划里", () => {
       },
       { store, notesRoot: store.notesRoot },
     );
-    assert.equal(plan.ops[0].group, "Go 学习");
-    assert.equal(plan.ops[1].group, "Agent 学习");
+    // ai-004：同一篇的两条动作合成一条（以前分成两条，执行时第二条必然冲突跳过）：
+    // 后一条在前一条的结果上算，分组取最后的「Agent 学习」，正文是改写后的
+    assert.equal(plan.ops.length, 1);
+    assert.equal(plan.ops[0].kind, "rewrite");
+    assert.equal(plan.ops[0].group, "Agent 学习");
+    assert.equal(plan.ops[0].after, "重写后的正文");
+    assert.match(plan.ops[0].detail ?? "", /末尾追加一段；整篇改写（同一篇的 2 条改动已合成一条）/);
   } finally {
     cleanup();
   }

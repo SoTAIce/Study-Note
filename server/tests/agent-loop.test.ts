@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { compactRounds, KEEP_TOOL_CHARS, MAX_TOOL_ROUNDS, runTurn, type AgentEvent } from "../agent.ts";
+import { AGENT_SYSTEM_PROMPT, compactRounds, KEEP_TOOL_CHARS, MAX_TOOL_ROUNDS, runTurn, type AgentEvent } from "../agent.ts";
 import { appendMessages, createChat, getChat } from "../agent-chats.ts";
-import { createTools } from "../agent-tools.ts";
+import { createTools, PROPOSE_PLAN_SPEC } from "../agent-tools.ts";
 import { NoteStore } from "../store.ts";
 import { Indexer } from "../indexer.ts";
 import { openDb } from "../db.ts";
@@ -423,4 +423,15 @@ test("纯文字回复被截断（ai-001）：末尾补一句说明", async () =>
   } finally {
     ctx.cleanup();
   }
+});
+
+test("系统提示和计划工具说明（ai-006 / ai-007）：summary 要和 ops 对得上、写明留到下一批的；不越界、不另加句子；merge 可以合并进其中一篇", () => {
+  assert.match(AGENT_SYSTEM_PROMPT, /summary 必须和 ops 对得上/);
+  assert.match(AGENT_SYSTEM_PROMPT, /哪几篇留到下一批/);
+  assert.match(AGENT_SYSTEM_PROMPT, /不要往笔记里加原文没有的句子/);
+  assert.match(AGENT_SYSTEM_PROMPT, /想合并进其中一篇就把 path 写成那篇/);
+  assert.match(PROPOSE_PLAN_SPEC.description, /同一篇笔记在一个计划里只写一条/);
+  assert.match(PROPOSE_PLAN_SPEC.description, /path 写成来源里的某一篇 = 合并进那篇/);
+  const summary = (PROPOSE_PLAN_SPEC.parameters as { properties: { summary: { description: string } } }).properties.summary.description;
+  assert.match(summary, /和 ops 一一对得上/);
 });

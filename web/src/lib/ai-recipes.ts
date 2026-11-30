@@ -47,10 +47,11 @@ export function recipePrompt(id: RecipeId, target: RecipeTarget = {}): string {
     const listing = ungrouped ? 'list_notes（group 传 "none"）' : `list_notes（group 传「${target.group || GROUP_PLACEHOLDER}」）`;
     return [
       `整理${where}：`,
-      `1. 先用 ${listing} 列出来，再用 read_notes 分批读完；`,
+      `1. 先用 ${listing} 列出来，再用 read_notes 分批读完；${ungrouped ? "" : "再用 list_notes（group 传 \"none\"）看一眼未分组的笔记，有明显属于这个分组的也一并考虑；"}`,
       `2. 用 find_similar${ungrouped ? "（逐篇给 path）" : "（给 group）"} 找内容重复的，用 list_groups、list_tags 看已有的分组和标签；`,
-      "3. 提一个计划：重复的用 merge 合成一篇（保留全部信息）；放错地方的用 move 归到合适的已有分组；缺标签的用 set_meta 补（沿用已有标签）。",
-      "每条改动的理由写进 summary；笔记太多就先处理最重要的一批，执行后我再让你继续。",
+      `3. 提一个计划：重复的用 merge 合成一篇（保留全部信息，可以合并进其中一篇）；放错地方的用 move 归到合适的已有分组${ungrouped ? "" : "，未分组里属于这个分组的也 move 进来"}；缺标签的用 set_meta 补（沿用已有标签）。`,
+      "同一篇的改动写在同一条里；被合并的笔记不用再单独改。",
+      "summary 里写清这批改了哪几篇、为什么；笔记太多就先处理最重要的一批，并写明哪几篇留到下一批，执行后我再让你继续。",
     ].join("\n");
   }
   return [

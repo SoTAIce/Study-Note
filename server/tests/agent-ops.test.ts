@@ -147,3 +147,83 @@ describe("局部修改动作（ai-001）", () => {
     }
   });
 });
+
+describe("同一篇的多条动作合成一条（ai-004）", () => {
+  test("edit + set_meta + move 写在三条里：后一条在前一条结果上算，合成一条，执行后全部生效", () => {
+    const ctx = makeCtx();
+    try {
+      const note = ctx.store.create({ title: "context", body: BODY, tags: ["go"] });
+      const plan = ctx.plan([
+        { kind: "edit", path: note.relPath, edits: [{ find: "传递取消信号。", replace: "传递取消信号，见 [[并发模式]]。" }] },
+        { kind: "set_meta", path: note.relPath, tags: ["go", "并发"] },
+        // 第三条的 find 是第一条改完之后的文字：说明是在前一条的结果上算的
+        { kind: "edit", path: note.relPath, edits: [{ find: "见 [[并发模式]]。", replace: "见 [[并发模式]] 和 [[Go 内存模型]]。" }] },
+        { kind: "move", path: note.relPath, group: "Go 学习" },
+      ]);
+      assert.equal(plan.ops.length, 1);
+      const op = plan.ops[0];
+      assert.equal(op.kind, "edit");
+      assert.equal(op.title, "context");
+      assert.deepEqual(op.meta, { tags: ["go", "并发"] });
+      assert.equal(op.group, "Go 学习");
+      assert.equal(op.groupOnly, undefined, "有正文改动，不能只走 setGroup");
+      assert.match(op.detail ?? "", /改了 1 处；标签 #go → #go #并发；改了 1 处；分组「未分组」→「Go 学习」（同一篇的 4 条改动已合成一条）/);
+
+      const { results } = executePlan({ store: ctx.store, indexer: ctx.indexer, dataDir: ctx.dataDir }, plan);
+      assert.deepEqual(results.map((r) => r.status), ["ok"], JSON.stringify(results));
+      const saved = ctx.store.read(note.relPath);
+      assert.match(saved.parsed.body, /传递取消信号，见 \[\[并发模式\]\] 和 \[\[Go 内存模型\]\]。/);
+      assert.deepEqual((saved.parsed.meta as { tags: string[] }).tags, ["go", "并发"]);
+      assert.equal((saved.parsed.meta as { group: string }).group, "Go 学习");
+      undoPlan({ store: ctx.store, indexer: ctx.indexer, dataDir: ctx.dataDir }, plan);
+      assert.equal(ctx.raw(note.relPath), op.before.raw);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  test("两条 move：一条移进分组、一条移出 → 合成一条只换分组的动作，最终移出", () => {
+    const ctx = makeCtx();
+    try {
+      const note = ctx.store.create({ title: "context", body: BODY, group: "旧组" });
+      const plan = ctx.plan([
+        { kind: "move", path: note.relPath, group: "新组" },
+        { kind: "set_meta", path: note.relPath, title: "Go context" },
+        { kind: "move", path: note.relPath, group: "" },
+      ]);
+      assert.equal(plan.ops.length, 1);
+      assert.equal(plan.ops[0].kind, "set_meta");
+      assert.equal(plan.ops[0].group, "");
+      executePlan({ store: ctx.store, indexer: ctx.indexer, dataDir: ctx.dataDir }, plan);
+      const meta = ctx.store.read(note.relPath).parsed.meta as { title: string; group?: string };
+      assert.equal(meta.title, "Go context");
+      assert.equal(meta.group, undefined, "最终移出分组");
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  test("同一篇既要进回收站又要改：计划阶段就拒绝；改写 / 追加 / 删除的卡片标题用笔记标题而不是文件名", () => {
+    const ctx = makeCtx();
+    try {
+      const note = ctx.store.create({ title: "context 用法", body: BODY });
+      assert.match(
+        errorOf(() => ctx.plan([{ kind: "set_meta", path: note.relPath, tags: ["a"] }, { kind: "trash", path: note.relPath }])),
+        /CONFLICT: 《context 用法》在同一个计划里既要移入回收站/,
+      );
+      assert.match(
+        errorOf(() => ctx.plan([{ kind: "trash", path: note.relPath }, { kind: "set_meta", path: note.relPath, tags: ["a"] }])),
+        /CONFLICT: .*已经要移入回收站/,
+      );
+      for (const op of [
+        { kind: "rewrite", path: note.relPath, body: "新正文" },
+        { kind: "append", path: note.relPath, text: "补一句" },
+        { kind: "trash", path: note.relPath },
+      ]) {
+        assert.equal(ctx.plan([op]).ops[0].title, "context 用法", op.kind);
+      }
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});

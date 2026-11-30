@@ -15,6 +15,7 @@ import {
   assemble,
   cleanFreeReply,
   freeArrangeMessages,
+  normalizeFreeHeadings,
   extractJsonObject,
   parsePlan,
   splitBlocks,
@@ -103,7 +104,7 @@ export async function arrangeNote(input: ArrangeInput): Promise<ArrangeResult & 
   if (free) {
     let body: string;
     try {
-      body = cleanFreeReply(reply);
+      body = normalizeFreeHeadings(cleanFreeReply(reply), template);
     } catch (err) {
       if (err instanceof ArrangeError) throw new ArrangeHttpError(422, "ARRANGE_INVALID", `${err.message}；正文没有改动，可以重试或换个模型`);
       throw err;

@@ -179,6 +179,92 @@ describe("合并动作 merge（ai-002）", () => {
     }
   });
 
+  test("报告 5.4 的场景（ai-004）：合并自动改了读书清单的双链，AI 又给读书清单补标签、改一句 → 合成一条，执行全部生效", () => {
+    const lib = makeLib();
+    try {
+      const deps = { store: lib.store, notesRoot: lib.tools.planDeps.notesRoot, db: lib.db };
+      const plan = normalizePlan(
+        {
+          summary: "合并并顺手整理读书清单",
+          ops: [
+            { kind: "merge", paths: [lib.notes.ctxA, lib.notes.ctxB], title: "Go context", body: `${LONG}\n\n别把 context 存进结构体。` },
+            { kind: "set_meta", path: lib.notes.user, tags: ["读书"] },
+            { kind: "edit", path: lib.notes.user, edits: [{ find: "下周读完", replace: "本周读完" }] },
+          ],
+        },
+        deps,
+      );
+      const userOps = plan.ops.filter((op) => op.path === lib.notes.user);
+      assert.equal(userOps.length, 1, "读书清单只剩一条动作");
+      assert.match(userOps[0].detail ?? "", /双链改指向《Go context》：2 处；标签 （无） → #读书；改了 1 处（同一篇的 3 条改动已合成一条）/);
+      const { results } = executePlan({ store: lib.store, indexer: lib.indexer, dataDir: lib.dataDir }, plan);
+      assert.ok(results.every((result) => result.status === "ok"), JSON.stringify(results));
+      const saved = lib.store.read(lib.notes.user);
+      assert.equal(saved.parsed.body.trim(), "本周读完《程序员修炼之道》。复习 [[Go context]] 和 [[Go context|ctx]]。");
+      assert.deepEqual((saved.parsed.meta as { tags: string[] }).tags, ["读书"]);
+    } finally {
+      lib.cleanup();
+    }
+  });
+
+  test("合并进其中一篇（ai-006）：path 写成某篇来源 → 那篇就地改写（标题跟着换），另一篇进回收站，别处指向两篇旧标题的双链都改指向新标题；可撤销", () => {
+    const lib = makeLib();
+    try {
+      const deps = { store: lib.store, notesRoot: lib.tools.planDeps.notesRoot, db: lib.db };
+      const plan = normalizePlan(
+        {
+          summary: "把重复的那篇合并进《context 用法》",
+          ops: [{ kind: "merge", paths: [lib.notes.ctxA, lib.notes.ctxB], path: lib.notes.ctxA, title: "Go context", body: `${LONG}\n\n别把 context 存进结构体。` }],
+        },
+        deps,
+      );
+      assert.deepEqual(plan.ops.map((op) => `${op.kind}:${op.path === lib.notes.ctxA ? "A" : op.path === lib.notes.ctxB ? "B" : "user"}`), ["rewrite:A", "trash:B", "edit:user"]);
+      assert.equal(plan.ops[0].detail, "合并 2 篇进这篇：《context 用法》《context 笔记（重复）》；标题改成《Go context》");
+      assert.deepEqual(plan.ops[0].meta, { title: "Go context", tags: ["go", "并发", "Go"] });
+      assert.equal(plan.ops[0].group, undefined, "分组没变就不写");
+
+      const before = { a: lib.raw(lib.notes.ctxA), user: lib.raw(lib.notes.user) };
+      const deps2 = { store: lib.store, indexer: lib.indexer, dataDir: lib.dataDir };
+      const { results } = executePlan(deps2, plan);
+      assert.ok(results.every((result) => result.status === "ok"), JSON.stringify(results));
+      const kept = lib.store.read(lib.notes.ctxA);
+      assert.equal(kept.parsed.meta.title, "Go context");
+      assert.match(kept.parsed.body, /别把 context 存进结构体/);
+      assert.equal(fs.existsSync(lib.store.absPath(lib.notes.ctxB)), false);
+      assert.match(lib.raw(lib.notes.user), /复习 \[\[Go context\]\] 和 \[\[Go context\|ctx\]\]。/);
+
+      undoPlan(deps2, plan);
+      assert.equal(lib.raw(lib.notes.ctxA), before.a);
+      assert.equal(lib.raw(lib.notes.user), before.user);
+      assert.ok(fs.existsSync(lib.store.absPath(lib.notes.ctxB)));
+    } finally {
+      lib.cleanup();
+    }
+  });
+
+  test("被合并掉的笔记又被单独改（ai-004）：计划阶段就拒绝", () => {
+    const lib = makeLib();
+    try {
+      const deps = { store: lib.store, notesRoot: lib.tools.planDeps.notesRoot, db: lib.db };
+      assert.throws(
+        () =>
+          normalizePlan(
+            {
+              summary: "s",
+              ops: [
+                { kind: "merge", paths: [lib.notes.ctxA, lib.notes.ctxB], title: "Go context", body: "合并后" },
+                { kind: "set_meta", path: lib.notes.ctxB, tags: ["x"] },
+              ],
+            },
+            deps,
+          ),
+        /已经要移入回收站（或被合并掉）了/,
+      );
+    } finally {
+      lib.cleanup();
+    }
+  });
+
   test("参数不对就拒绝：来源少于两篇、缺标题、缺正文、合并后的路径已存在", () => {
     const lib = makeLib();
     try {

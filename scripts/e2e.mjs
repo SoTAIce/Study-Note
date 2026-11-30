@@ -2433,6 +2433,66 @@ try {
     }
   });
 
+  await step("AI 计划修复（ai-004 / ai-006）：合并进其中一篇 + 给引用它的笔记补标签，同一篇的两条合成一条，执行全部生效、没有冲突跳过", async () => {
+    const dup = "Go 的 channel 是带锁的环形队列，发送和接收在没有缓冲时会直接交接。关闭后还能读出剩余数据。";
+    const make = (title, body, group) =>
+      page.evaluate(async (note) => (await fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(note) })).json(), { title, body, group });
+    const a = await make("通道甲", `${dup}\n\n甲：select 随机选一个就绪分支。`, "AI 冲突测试");
+    const b = await make("通道乙", `${dup}\n\n乙：nil channel 永远阻塞。`, "AI 冲突测试");
+    const ref = await make("引用通道", "复习 [[通道乙]] 和 [[通道甲]]。", null);
+    const stub = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        const args = {
+          summary: "把《通道乙》合并进《通道甲》，并给《引用通道》补标签 go",
+          ops: [
+            { kind: "merge", paths: [a.relPath, b.relPath], path: a.relPath, title: "Go channel", body: `${dup}\n\n- select 随机选一个就绪分支。\n- nil channel 永远阻塞。` },
+            { kind: "set_meta", path: ref.relPath, tags: ["go"] },
+          ],
+        };
+        const delta = { tool_calls: [{ index: 0, id: "call_fix", type: "function", function: { name: "propose_plan", arguments: JSON.stringify(args) } }] };
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+      });
+    });
+    await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+    try {
+      await page.evaluate(async (baseUrl) => {
+        const res = await fetch("/api/config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ baseUrl, model: "stub-model" }) });
+        if (!res.ok) throw new Error(await res.text());
+      }, `http://127.0.0.1:${stub.address().port}`);
+      await page.locator(".sidebar").getByRole("button", { name: /AI 对话/ }).first().click();
+      await page.getByRole("button", { name: "＋ 新建" }).click();
+      const box = page.getByPlaceholder("说明你想怎么整理（Ctrl+Enter 发送）");
+      await box.fill("合并两篇通道笔记，顺便给引用它们的笔记补标签");
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      const card = page.locator(".plan-card", { hasText: "把《通道乙》合并进《通道甲》" });
+      await card.waitFor({ timeout: 10000 });
+      const meta = await card.locator(".plan-card__meta").textContent();
+      expect(meta.includes("改写 1") && meta.includes("改标题 / 标签 1") === false && meta.includes("移入回收站 1"), `合并进甲：改写甲、乙进回收站：${meta}`);
+      const refRow = card.locator(".plan-op", { hasText: ref.relPath });
+      expect((await refRow.count()) === 1, "引用通道只有一行动作");
+      const refDetail = await refRow.locator(".plan-op__detail").textContent();
+      expect(refDetail.includes("双链改指向《Go channel》：2 处") && refDetail.includes("#go") && refDetail.includes("已合成一条"), refDetail);
+
+      await card.locator(".plan-card__danger input").check();
+      await card.getByRole("button", { name: "执行这批改动" }).click();
+      const outcome = card.locator(".plan-card__outcome");
+      await outcome.waitFor({ timeout: 5000 });
+      expect(!(await outcome.textContent()).includes("跳过"), `不该有冲突跳过：${await outcome.textContent()}`);
+      expect((await card.locator(".plan-op__result.is-conflict").count()) === 0, "没有一行是「冲突跳过」");
+      const refText = fs.readFileSync(path.join(notesDir, ref.relPath), "utf8");
+      expect(refText.includes("复习 [[Go channel]] 和 [[Go channel]]。") && /tags:[\s\S]*go/.test(refText.split("---")[1]), `引用通道应同时改了双链、补了标签：\n${refText}`);
+      const kept = fs.readFileSync(path.join(notesDir, a.relPath), "utf8");
+      expect(kept.includes("title: Go channel") && kept.includes("nil channel 永远阻塞"), "甲就地换成合并后的内容");
+      expect(!fs.existsSync(path.join(notesDir, b.relPath)), "乙进回收站");
+    } finally {
+      await new Promise((resolve) => stub.close(resolve));
+    }
+    await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
+  });
+
   await step("外部编辑器写的文件头（块状 tags、aliases、未知键）在应用里编辑保存后原样保留", async () => {
     const file = path.join(notesDir, "obsidian-style.md");
     const head = "---\ntitle: Obsidian 写的笔记\naliases:\n  - 黑曜石\ntags:\n  - 读书\n  - 复习\ncssclass: wide\n---\n";

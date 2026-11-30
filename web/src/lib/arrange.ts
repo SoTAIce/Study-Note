@@ -317,7 +317,8 @@ export function freeArrangeMessages(
     "你是笔记整理助手。把用户的笔记按给定模板的小节重新整理成结构清楚的笔记。",
     "可以做：拆开过长的段落、把口语和零散的句子理顺、合并重复的话、在小节里补 ### 小标题、把并列的内容改成列表。",
     "必须做到：",
-    `- 用模板的小节作为 ## 标题，按给出的顺序，标题原样照抄；某个小节原文里没有内容就写一行「${TODO_MARK}」；放不进任何小节的内容放进最后的「## ${OTHER_SECTION}」；`,
+    `- 用模板的小节作为 ## 标题，按给出的顺序；标题只写小节名本身，逐字照抄，不加编号、冒号、括号或说明（小节后面的说明只是告诉你这一节写什么，不要写进标题）；某个小节原文里没有内容就写一行「${TODO_MARK}」；放不进任何小节的内容放进最后的「## ${OTHER_SECTION}」；`,
+    "- 同一条信息只放进最合适的一个小节，不要在几个小节里重复写；",
     "- 不丢任何信息：数字、代码块（原样照抄，包括语言标记）、行内代码、链接、[[双链]]、#标签、图片、英文术语都要保留；",
     "- 不编造原文没有的事实、例子或结论；",
     "- 只输出整理后的正文 Markdown，不要文件头、不要解释、不要用代码围栏包住整篇。",
@@ -344,4 +345,28 @@ export function cleanFreeReply(reply: string): string {
   }
   if (!text) throw new ArrangeError("模型没给出整理后的正文");
   return `${text}\n`;
+}
+
+/**
+ * 自由整理的小节标题清洗（ai-005）：模型偶尔把小节说明拼进标题（「## 背景：为什么做…」「## 1. 背景」「## 背景（说明）」），
+ * 以模板小节名（和「其他」）开头、后面跟着冒号 / 括号 / 破折号 / 空格加说明的 ## 标题，改回小节名本身。别的标题不动。
+ */
+export function normalizeFreeHeadings(body: string, template: NoteTemplate): string {
+  const titles = [...template.sections.map((section) => section.title), OTHER_SECTION].sort((a, b) => b.length - a.length);
+  let inFence = false;
+  return body
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) inFence = !inFence;
+      if (inFence) return line;
+      const m = line.match(/^##[ \t]+(?:\d+[.、)）][ \t]*)?(.+?)[ \t]*$/);
+      if (!m) return line;
+      const text = m[1];
+      for (const title of titles) {
+        if (text === title) return `## ${title}`;
+        if (text.startsWith(title) && /^[ \t]*[：:（(—\-–|｜]/.test(text.slice(title.length))) return `## ${title}`;
+      }
+      return line;
+    })
+    .join("\n");
 }

@@ -139,10 +139,10 @@ function diffStat(before: string, after: string): { add: number; del: number } {
   return { add, del };
 }
 
-function readNote(
-  store: NoteStore,
-  rel: string,
-): { raw: string; hash: string; body: string; group: string; title: string; tags: string[] } {
+/** 一篇笔记在计划里的状态：raw / hash 始终是磁盘原文（执行时用来判断期间有没有被别人改过），其余是改到哪了 */
+type NoteState = { raw: string; hash: string; body: string; group: string; title: string; tags: string[] };
+
+function readNote(store: NoteStore, rel: string): NoteState {
   let note;
   try {
     note = store.read(rel);
@@ -249,6 +249,33 @@ export function normalizePlan(
   const ops: NormalizedOp[] = [];
   const seenPaths = new Set<string>();
 
+  /**
+   * ai-004：同一篇在一个计划里可以有多条动作（AI 自己写的，或合并时自动展开的改双链）。
+   * 后一条在前一条的结果上算（working 记着这篇在本计划里改到哪了），最后 coalesce 合成一条：
+   * 以前每条都拿磁盘原文算，执行时第二条起因为文件已被第一条改过而被判冲突跳过。
+   */
+  const working = new Map<string, NoteState>();
+  const originals = new Map<string, NoteState>();
+  const trashed = new Set<string>();
+  const read = (rel: string): NoteState => {
+    const hit = working.get(rel);
+    if (hit) return hit;
+    const fresh = readNote(deps.store, rel);
+    originals.set(rel, fresh);
+    return fresh;
+  };
+  const push = (op: NormalizedOp): void => {
+    ops.push(op);
+    if (!op.before.exists) return;
+    if (op.kind === "trash") {
+      trashed.add(op.path);
+      return;
+    }
+    const prev = read(op.path);
+    const group = op.groupOnly || op.group !== undefined ? op.group ?? "" : prev.group;
+    working.set(op.path, { ...prev, body: op.after, title: op.meta?.title ?? prev.title, tags: op.meta?.tags ?? prev.tags, group });
+  };
+
   for (const item of input.ops) {
     const op = (item ?? {}) as Record<string, unknown>;
     const rawKind = op.kind;
@@ -256,7 +283,7 @@ export function normalizePlan(
       throw new PlanError("BAD_OP", `不认识的动作类型：${String(rawKind)}（可用：${INPUT_KINDS.join(" / ")}）`);
     }
     if (rawKind === "merge") {
-      ops.push(...expandMerge(op, deps, now, seenPaths));
+      for (const expanded of expandMerge(op, { ...deps, read }, now, seenPaths)) push(expanded);
       continue;
     }
     const kind = rawKind as OpKind;
@@ -275,7 +302,7 @@ export function normalizePlan(
       const tags = readTags(op.tags);
       const type = op.type === "idea" || op.type === "source" || op.type === "note" ? op.type : undefined;
       const group = readGroup(op.group);
-      ops.push({
+      push({
         index: 0,
         kind,
         path: rel,
@@ -293,7 +320,10 @@ export function normalizePlan(
     const relRaw = typeof op.path === "string" ? normalizeRelPath(op.path.trim()) : "";
     if (!relRaw) throw new PlanError("BAD_OP", `${kind} 缺少 path`);
     if (!isSafeNotePath(relRaw)) throw new PlanError("BAD_PATH", `路径不合法：${relRaw}`);
-    const current = readNote(deps.store, relRaw);
+    if (trashed.has(relRaw)) {
+      throw new PlanError("CONFLICT", `${relRaw} 在同一个计划里已经要移入回收站（或被合并掉）了，不能再改它`);
+    }
+    const current = read(relRaw);
     const base = {
       index: 0,
       path: relRaw,
@@ -302,11 +332,11 @@ export function normalizePlan(
     };
 
     if (kind === "trash") {
-      ops.push({
+      push({
         index: 0,
         kind,
         path: relRaw,
-        title: path.posix.basename(relRaw, ".md"),
+        title: current.title || path.posix.basename(relRaw, ".md"),
         before: { exists: true, raw: current.raw, hash: current.hash },
         after: "",
         add: 0,
@@ -321,7 +351,7 @@ export function normalizePlan(
       const ungroup = rawGroup === "" || rawGroup.toLowerCase() === "none";
       const target = ungroup ? undefined : readGroup(rawGroup);
       if ((target ?? "").toLowerCase() === current.group.trim().toLowerCase()) continue; // 已经在那儿了 = 空操作
-      ops.push({
+      push({
         ...base,
         kind,
         after: current.body,
@@ -337,7 +367,7 @@ export function normalizePlan(
     if (kind === "set_meta") {
       const meta = metaChange(op, current);
       if (!meta) continue; // 标题和标签都没变 = 空操作
-      ops.push({ ...base, kind, after: current.body, add: 0, del: 0, meta, detail: metaDetail(meta, current).join("；") });
+      push({ ...base, kind, after: current.body, add: 0, del: 0, meta, detail: metaDetail(meta, current).join("；") });
       continue;
     }
 
@@ -350,7 +380,7 @@ export function normalizePlan(
       if (after === current.body && !meta && !groupChanged) continue;
       const detail = [`改了 ${count} 处`, ...metaDetail(meta, current)];
       if (groupChanged) detail.push(`分组 →「${group}」`);
-      ops.push({
+      push({
         ...base,
         kind,
         after,
@@ -367,11 +397,11 @@ export function normalizePlan(
       if (!text.trim()) continue; // 空追加 = 空操作，剔除
       const after = current.body.trimEnd() ? `${current.body.trimEnd()}\n\n${text}` : text;
       const stat = diffStat(current.body, after);
-      ops.push({
+      push({
         index: 0,
         kind,
         path: relRaw,
-        title: path.posix.basename(relRaw, ".md"),
+        title: current.title || path.posix.basename(relRaw, ".md"),
         before: { exists: true, raw: current.raw, hash: current.hash },
         after,
         ...stat,
@@ -389,11 +419,11 @@ export function normalizePlan(
       const currentGroup = current.group;
       const groupChanged = (group ?? "").trim().toLowerCase() !== currentGroup.trim().toLowerCase();
       if (group && groupChanged) {
-        ops.push({
+        push({
           index: 0,
           kind,
           path: relRaw,
-          title: path.posix.basename(relRaw, ".md"),
+          title: current.title || path.posix.basename(relRaw, ".md"),
           before: { exists: true, raw: current.raw, hash: current.hash },
           after: current.body,
           add: 0,
@@ -404,11 +434,11 @@ export function normalizePlan(
       }
       continue; // 正文与原文相同 = 空操作
     }
-    ops.push({
+    push({
       index: 0,
       kind,
       path: relRaw,
-      title: path.posix.basename(relRaw, ".md"),
+      title: current.title || path.posix.basename(relRaw, ".md"),
       before: { exists: true, raw: current.raw, hash: current.hash },
       after: body,
       ...diffStat(current.body, body),
@@ -417,15 +447,16 @@ export function normalizePlan(
     });
   }
 
-  if (ops.length > MAX_EXPANDED_OPS) {
-    throw new PlanError("TOO_MANY", `展开后一共 ${ops.length} 个动作（合并会连带改其他笔记的双链），超过 ${MAX_EXPANDED_OPS}；请分几次提`);
+  const merged = coalesce(ops, working, originals);
+  if (merged.length > MAX_EXPANDED_OPS) {
+    throw new PlanError("TOO_MANY", `展开后一共 ${merged.length} 个动作（合并会连带改其他笔记的双链），超过 ${MAX_EXPANDED_OPS}；请分几次提`);
   }
-  if (ops.length === 0) throw new PlanError("BAD_OP", "计划里没有实际改动（动作都被判定为空操作）");
+  if (merged.length === 0) throw new PlanError("BAD_OP", "计划里没有实际改动（动作都被判定为空操作）");
 
   return {
     id: `p_${randomUUID().replace(/-/g, "").slice(0, 10)}`,
     summary,
-    ops: ops.map((op, index) => ({ ...op, index })),
+    ops: merged.map((op, index) => ({ ...op, index })),
     createdAt: now().toISOString(),
   };
 }
@@ -435,10 +466,11 @@ export function normalizePlan(
  * { kind: "merge", paths: [来源…], title, body, path?, tags?, group? }
  * 展开成：新建合并后的笔记 → 来源各自移入回收站 → 其他笔记里指向来源标题的双链改成指向新标题。
  * 标签缺省取来源的并集，分组缺省取第一篇来源的分组。
+ * ai-006：path 可以是来源里的某一篇——那篇就地换成合并后的内容（改写，标题 / 标签 / 分组跟着换），其余来源进回收站。
  */
 function expandMerge(
   op: Record<string, unknown>,
-  deps: { store: NoteStore; notesRoot: string; db?: DatabaseSync },
+  deps: { store: NoteStore; notesRoot: string; db?: DatabaseSync; read: (rel: string) => NoteState },
   now: () => Date,
   seenPaths: Set<string>,
 ): NormalizedOp[] {
@@ -452,22 +484,44 @@ function expandMerge(
 
   const sources = unique.map((rel) => {
     if (!isSafeNotePath(rel)) throw new PlanError("BAD_PATH", `路径不合法：${rel}`);
-    const current = readNote(deps.store, rel);
+    const current = deps.read(rel);
     return { rel, current, title: current.title || path.posix.basename(rel, ".md") };
   });
 
   const target = typeof op.path === "string" && op.path.trim() ? normalizeRelPath(op.path.trim()) : `${localDate(now())}-${slug(title)}.md`;
   if (!isSafeNotePath(target)) throw new PlanError("BAD_PATH", `路径不合法：${target}`);
-  if (seenPaths.has(target) || fs.existsSync(deps.store.absPath(target))) {
-    throw new PlanError("CONFLICT", `合并后的笔记路径已存在：${target}（换个 path 或标题）`);
+  const keep = sources.find((source) => source.rel === target);
+  if (!keep) {
+    if (seenPaths.has(target) || fs.existsSync(deps.store.absPath(target))) {
+      throw new PlanError("CONFLICT", `合并后的笔记路径已存在：${target}（换个 path；或者把 path 写成某一篇来源，合并进那篇）`);
+    }
+    seenPaths.add(target);
   }
-  seenPaths.add(target);
 
   const tags = readTags(op.tags) ?? [...new Set(sources.flatMap((source) => source.current.tags))];
   const group = readGroup(op.group) ?? (sources.find((source) => source.current.group)?.current.group || undefined);
   const names = sources.map((source) => `《${source.title}》`).join("");
-  const out: NormalizedOp[] = [
-    {
+  const out: NormalizedOp[] = [];
+  if (keep) {
+    // 合并进已有的那篇：就地改写正文，标题 / 标签 / 分组按合并后的来
+    const meta: { title?: string; tags?: string[] } = {};
+    if (title !== keep.current.title) meta.title = title;
+    if (tags.join("\u0000") !== keep.current.tags.join("\u0000")) meta.tags = tags;
+    const groupChanged = (group ?? "").toLowerCase() !== keep.current.group.trim().toLowerCase();
+    out.push({
+      index: 0,
+      kind: "rewrite",
+      path: keep.rel,
+      title: keep.title,
+      before: { exists: true, raw: keep.current.raw, hash: keep.current.hash },
+      after: body,
+      ...diffStat(keep.current.body, body),
+      ...(groupChanged && group ? { group } : {}),
+      ...(Object.keys(meta).length ? { meta } : {}),
+      detail: `合并 ${sources.length} 篇进这篇：${names}${meta.title ? `；标题改成《${title}》` : ""}`,
+    });
+  } else {
+    out.push({
       index: 0,
       kind: "create",
       path: target,
@@ -478,9 +532,10 @@ function expandMerge(
       ...(tags.length ? { tags } : {}),
       ...(group ? { group } : {}),
       detail: `合并 ${sources.length} 篇：${names}`,
-    },
-  ];
+    });
+  }
   for (const source of sources) {
+    if (source === keep) continue;
     out.push({
       index: 0,
       kind: "trash",
@@ -497,6 +552,7 @@ function expandMerge(
   // 其他笔记里指向来源的双链：改成指向新标题（来源自己要进回收站，不用改）
   if (deps.db) {
     const titles = sources.map((source) => source.title.toLowerCase()).filter((name) => name !== title.toLowerCase());
+    // 留下的那篇正文整篇换成合并后的，不用再改它里面的双链；它自己的标题变了的话，别处指向它的也要改
     const sourcePaths = new Set(sources.map((source) => source.rel));
     if (titles.length > 0) {
       const marks = titles.map(() => "?").join(", ");
@@ -507,7 +563,7 @@ function expandMerge(
         if (sourcePaths.has(row.path)) continue;
         let current;
         try {
-          current = readNote(deps.store, row.path);
+          current = deps.read(row.path);
         } catch {
           continue;
         }
@@ -531,6 +587,65 @@ function expandMerge(
         });
       }
     }
+  }
+  return out;
+}
+
+const KIND_RANK: Record<OpKind, number> = { rewrite: 5, edit: 4, append: 3, set_meta: 2, move: 1, create: 0, trash: 0 };
+
+const KIND_DETAIL: Partial<Record<OpKind, string>> = { append: "末尾追加一段", rewrite: "整篇改写" };
+
+/**
+ * 同一篇的多条动作合成一条（ai-004）：正文、标题、标签、分组取本计划里最后的状态，
+ * 差异按磁盘原文算，说明把每条的说明连起来；动作类型取最「重」的那种（改写 > 局部修改 > 追加 > 改标题标签 > 移动）。
+ * 一篇既要进回收站又要改，计划阶段就拒绝（执行时必然冲突）。
+ */
+function coalesce(ops: NormalizedOp[], working: Map<string, NoteState>, originals: Map<string, NoteState>): NormalizedOp[] {
+  const groups = new Map<string, NormalizedOp[]>();
+  for (const op of ops) {
+    if (!op.before.exists) continue;
+    const list = groups.get(op.path) ?? [];
+    list.push(op);
+    groups.set(op.path, list);
+  }
+  const out: NormalizedOp[] = [];
+  const done = new Set<string>();
+  for (const op of ops) {
+    const list = op.before.exists ? groups.get(op.path)! : [op];
+    if (list.length === 1) {
+      out.push(op);
+      continue;
+    }
+    if (done.has(op.path)) continue;
+    done.add(op.path);
+    if (list.some((item) => item.kind === "trash")) {
+      throw new PlanError(
+        "CONFLICT",
+        `《${op.title}》在同一个计划里既要移入回收站（或被合并掉）又要修改；请只保留一种（被合并的笔记别再单独改它）`,
+      );
+    }
+    const original = originals.get(op.path)!;
+    const final = working.get(op.path)!;
+    const meta: { title?: string; tags?: string[] } = {};
+    if (final.title !== original.title) meta.title = final.title;
+    if (final.tags.join("\u0000") !== original.tags.join("\u0000")) meta.tags = final.tags;
+    const groupChanged = final.group.trim().toLowerCase() !== original.group.trim().toLowerCase();
+    const groupOnly = list.every((item) => item.groupOnly);
+    const kind = list.reduce((best, item) => (KIND_RANK[item.kind] > KIND_RANK[best] ? item.kind : best), list[0].kind);
+    const detail = list.map((item) => item.detail ?? KIND_DETAIL[item.kind] ?? "").filter(Boolean).join("；");
+    out.push({
+      index: 0,
+      kind,
+      path: op.path,
+      title: final.title || op.title,
+      before: list[0].before,
+      after: final.body,
+      ...diffStat(original.body, final.body),
+      ...(groupChanged ? { group: final.group } : {}),
+      ...(groupOnly ? { groupOnly: true } : {}),
+      ...(Object.keys(meta).length ? { meta } : {}),
+      ...(detail ? { detail: `${detail}（同一篇的 ${list.length} 条改动已合成一条）` } : {}),
+    });
   }
   return out;
 }

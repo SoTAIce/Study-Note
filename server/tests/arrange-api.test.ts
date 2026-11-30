@@ -217,3 +217,12 @@ test("自由整理（ai-003）：模型什么正文都没给（只有客套话�
   assert.equal(body.code, "ARRANGE_INVALID");
   assert.deepEqual(snapshotDisk(), before);
 });
+
+test("自由整理（ai-005）：模型把小节说明拼进标题，返回前改回模板小节名", async () => {
+  const note = await createNote("原文 2048 字节，加了 `LRU`。");
+  reply = "## 背景：为什么做、要解决什么问题\n\n原文 2048 字节，加了 `LRU`。\n\n## 2. 设计\n\n待补\n\n## 关键代码（文件路径 + 片段）\n\n待补\n";
+  const { status, body } = await arrange({ id: note.id, template: "实现详情", baseHash: note.hash, mode: "free" });
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.body, "## 背景\n\n原文 2048 字节，加了 `LRU`。\n\n## 设计\n\n待补\n\n## 关键代码\n\n待补\n");
+  assert.deepEqual(body.missing, []);
+});

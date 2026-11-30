@@ -81,13 +81,14 @@ export function executePlan(
         assertUnchanged(deps.store, op);
         if (op.groupOnly) {
           // 只换分组：setGroup 不动 updated、不写历史快照
-          deps.store.setGroup(op.path, op.group ?? null, { baseHash: op.before.hash });
+          deps.store.setGroup(op.path, op.group || null, { baseHash: op.before.hash });
         } else {
           deps.store.save(
             op.path,
             op.after,
             op.before.hash,
-            { ...(op.group ? { group: op.group } : {}), ...(op.meta?.title ? { title: op.meta.title } : {}), ...(op.meta?.tags ? { tags: op.meta.tags } : {}) },
+            // group 为空串表示移出分组（ai-004：同一篇的 move 和别的改动合成一条时会出现）
+            { ...(op.group !== undefined ? { group: op.group || null } : {}), ...(op.meta?.title ? { title: op.meta.title } : {}), ...(op.meta?.tags ? { tags: op.meta.tags } : {}) },
             { checkpoint: "agent" },
           );
         }

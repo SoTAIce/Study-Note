@@ -6,6 +6,7 @@ import {
   assemble,
   cleanFreeReply,
   freeArrangeMessages,
+  normalizeFreeHeadings,
   extractJsonObject,
   parsePlan,
   splitBlocks,
@@ -207,4 +208,42 @@ test("freeArrangeMessages（ai-003）：小节和提示照抄、整篇正文发�
   assert.match(system.content, /模板的额外要求：用中文/);
   assert.match(user.content, /- 要点：三句话\n- 疑问/);
   assert.ok(user.content.endsWith("笔记正文：\n\n原文 42"));
+});
+
+test("normalizeFreeHeadings（ai-005）：「## 背景：说明」「## 1. 设计」「## 待办（还没做的）」；不是模板小节的「## 踩坑（原因）」不动「## 其他 — 杂项」改回小节名；别的标题、### 小标题、代码块里的不动", () => {
+  const body = [
+    "## 背景：为什么做、要解决什么问题",
+    "正文",
+    "## 1. 设计",
+    "### 设计：子标题不动",
+    "## 踩坑（遇到的问题、原因）",
+    "## 背景知识",
+    "```md",
+    "## 背景：代码块里的不动",
+    "```",
+    "## 其他 — 杂项",
+    "## 待办（还没做的）",
+  ].join("\n");
+  assert.equal(
+    normalizeFreeHeadings(body, TPL),
+    [
+      "## 背景",
+      "正文",
+      "## 设计",
+      "### 设计：子标题不动",
+      "## 踩坑（遇到的问题、原因）",
+      "## 背景知识",
+      "```md",
+      "## 背景：代码块里的不动",
+      "```",
+      "## 其他",
+      "## 待办",
+    ].join("\n"),
+  );
+});
+
+test("freeArrangeMessages（ai-005）：要求标题只写小节名、不把说明写进标题、同一信息不重复", () => {
+  const [system] = freeArrangeMessages(TPL, "x", "t");
+  assert.match(system.content, /标题只写小节名本身，逐字照抄，不加编号、冒号、括号或说明/);
+  assert.match(system.content, /同一条信息只放进最合适的一个小节，不要在几个小节里重复写/);
 });
