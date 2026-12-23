@@ -7,7 +7,7 @@
 - 仓库根目录：`Study-Note/`
 - 标准启动 / 验证：`./init.sh`（依赖 → typecheck → test → build → e2e）
 - 最近一次全绿：2026-11-30，697 个单元/接口测试 + 四个基准 + E2E 42 步（本机）；GitHub Actions run 46375813903 Ubuntu + Windows 全绿
-- 进行中：data-002（数据可靠性）在分支 `claude/data-safety-fixes`，709 个单元 / 接口测试 + 四个基准 + 构建已过，E2E 等 CI，未并入 main
+- 待合并：data-002（数据可靠性）在分支 `claude/data-safety-fixes`，GitHub Actions run 51327138519 Ubuntu + Windows 全绿（709 个测试 + E2E 42 步），等用户决定是否并入 main
 - 优先级最高的未完成功能：AI 整理三期和真机测试修复（ai-001～ai-007）都已完成，待用户用真实模型复测；srs-002、blog-001 为 blocked
 - 当前阻塞：无
 
@@ -440,4 +440,5 @@
 - 代价：首次建库 1 万篇约 2.3 秒 → 3.4 秒（每篇一个 SAVEPOINT），平时启动不变。
 - 新发现、没做：links-001（代码块里的 `[[ ]]` 被当成双链）、repo-004（写死的 paper-reader 路径）。
 - 验证：类型检查、709 个单元 / 接口测试、四个基准、构建全过；真实启动服务试过两种文件夹改名。本机没有浏览器，E2E 等 CI。
-- 下一步：CI 两平台全绿后把 data-002 标 passing，由用户决定合并。
+- CI：run 51327138519（b897262）Ubuntu + Windows 全绿，两边都是 709 条测试 + E2E 42 步；data-002 标 passing。
+- 下一步：由用户决定是否合并。
