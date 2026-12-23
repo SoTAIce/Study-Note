@@ -109,9 +109,31 @@ export class Indexer {
       | { path: string }
       | undefined;
     if (!row || row.path === relPath) return candidate;
+    // 占着这个 id 的旧路径在磁盘上已经没有了：是同一篇挪了位置，不是复制，id 要保持不变（复习记录按 id 认）
+    if (!fs.existsSync(this.store.absPath(row.path))) {
+      this.deleteById(candidate);
+      return candidate;
+    }
     const derived = `${candidate}-${contentHash(relPath).slice(0, 6)}`;
     console.warn(`[index] id 冲突：${relPath} 与 ${row.path} 共用 id ${candidate}，前者索引为 ${derived}`);
     return derived;
+  }
+
+  /**
+   * 一篇笔记的几张表要么全写成、要么全不写（data-002）。写到一半就停下的话，notes 里已经是新 hash，
+   * 下次启动会当成「没变」跳过，缺的标签 / 全文 / 简卡再也补不上。用 SAVEPOINT：可以套在 reindexAll 的事务里。
+   */
+  private atomically<T>(write: () => T): T {
+    this.db.exec("SAVEPOINT one_note");
+    try {
+      const result = write();
+      this.db.exec("RELEASE one_note");
+      return result;
+    } catch (err) {
+      this.db.exec("ROLLBACK TO one_note");
+      this.db.exec("RELEASE one_note");
+      throw err;
+    }
   }
 
   /** 索引一个文件；文件已不存在时从索引移除并返回 null */
@@ -121,6 +143,14 @@ export class Indexer {
       return null;
     }
     const note = this.store.read(relPath);
+    const { result, renamedCards } = this.atomically(() => this.writeNote(relPath, note));
+    // 写成了再通知：订阅者看到的一定是已经生效的索引
+    if (this.cardRenamed) for (const [newId, oldId] of renamedCards) this.cardRenamed(newId, oldId);
+    this.emit({ kind: "changed", id: result.id, path: relPath, hash: note.hash });
+    return result;
+  }
+
+  private writeNote(relPath: string, note: StoredNote): { result: IndexResult; renamedCards: Array<[string, string]> } {
     const at = toLocalIso(this.now());
 
     const previous = this.db.prepare("SELECT id FROM notes WHERE path = ?").get(relPath) as
@@ -179,16 +209,12 @@ export class Indexer {
       "INSERT OR REPLACE INTO cards (id, note_id, ord, kind, title, body, line) VALUES (?, ?, ?, ?, ?, ?, ?)",
     );
     for (const card of cards) insertCard.run(card.id, id, card.ord, card.kind, card.title, card.body, card.line);
-    if (this.cardRenamed && cardsBefore.length > 0) {
-      for (const [newId, oldId] of matchRenamed(cardsBefore, cards)) this.cardRenamed(newId, oldId);
-    }
+    const renamedCards = cardsBefore.length > 0 ? matchRenamed(cardsBefore, cards) : [];
 
     // 之前引用过我标题的笔记，现在可以补上 target_id 了
     this.db
       .prepare("UPDATE links SET target_id = ? WHERE target_title = ? AND target_id IS NULL")
       .run(id, note.parsed.meta.title);
-
-    this.emit({ kind: "changed", id, path: relPath, hash: note.hash });
 
     const after: IndexedShape = {
       title: note.parsed.meta.title,
@@ -197,7 +223,8 @@ export class Indexer {
       tags: [...tags],
       links: links.map((link) => link.title),
     };
-    return { id, hash: note.hash, excerpt: summary, tags: [...tags], changes: diffIndexed(before, after) };
+    const result = { id, hash: note.hash, excerpt: summary, tags: [...tags], changes: diffIndexed(before, after) };
+    return { result, renamedCards };
   }
 
   private indexedShape(id: string): IndexedShape | null {
@@ -219,7 +246,7 @@ export class Indexer {
       | { id: string }
       | undefined;
     if (!row) return;
-    this.deleteById(row.id);
+    this.atomically(() => this.deleteById(row.id));
     this.emit({ kind: "removed", id: row.id, path: relPath });
   }
 
@@ -305,28 +332,60 @@ export class Indexer {
     return { indexed, unchanged, removed, failed };
   }
 
+  /**
+   * 文件夹改名 / 移走时，系统往往只报文件夹这一个变化，里面的 .md 没有各自的事件（data-002）。
+   * - 文件夹不在了：清掉它下面的索引；
+   * - 文件夹在：把里面还没进索引的补上（已有的不读盘——Windows 上存一篇笔记也会带出一次所在文件夹的变化）。
+   */
+  private syncFolder(relDir: string): void {
+    const prefix = `${relDir}/`;
+    const indexed = this.db
+      .prepare("SELECT path FROM notes WHERE substr(path, 1, ?) = ?")
+      .all([...prefix].length, prefix) as Array<{ path: string }>;
+    const stat = fs.statSync(this.store.absPath(relDir), { throwIfNoEntry: false });
+    if (!stat) {
+      for (const row of indexed) if (!fs.existsSync(this.store.absPath(row.path))) this.removeFile(row.path);
+      return;
+    }
+    if (!stat.isDirectory()) return;
+    const known = new Set(indexed.map((row) => row.path));
+    for (const relPath of this.store.list(relDir)) if (!known.has(relPath)) this.indexFile(relPath);
+  }
+
   watch(): () => void {
     const timers = new Map<string, NodeJS.Timeout>();
-    const watcher = fs.watch(this.store.notesRoot, { recursive: true }, (_event, filename) => {
-      if (!filename) return;
-      const rel = String(filename).split(path.sep).join("/").split("\\").join("/");
-      if (!rel.toLowerCase().endsWith(".md")) return;
-      const selfWrite = this.isSelfWrite(rel);
-      const pending = timers.get(rel);
-      if (pending) clearTimeout(pending);
+    const later = (key: string, run: () => void): void => {
+      clearTimeout(timers.get(key));
       timers.set(
-        rel,
+        key,
         setTimeout(() => {
-          timers.delete(rel);
+          timers.delete(key);
           try {
-            if (selfWrite && this.matchesIndex(rel)) return;
-            this.indexFile(rel);
-          } catch {
-            // 文件在防抖窗口内被删掉了；下次扫描会纠正
+            run();
+          } catch (err) {
+            // 文件在防抖窗口内又变了 / 暂时被占用；下次变化或重建索引会纠正
+            console.warn(`[index] 处理外部变化失败 ${key}：${(err as Error).message}`);
           }
         }, DEBOUNCE_MS),
       );
+    };
+    const watcher = fs.watch(this.store.notesRoot, { recursive: true }, (_event, filename) => {
+      // 一次变化太多、系统缓冲装不下时没有文件名（Windows）：整体对一遍，没变的文件会跳过
+      if (!filename) return later("*", () => this.reindexAll());
+      const rel = String(filename).split(path.sep).join("/").split("\\").join("/");
+      if (!rel.toLowerCase().endsWith(".md")) {
+        // 隐藏的（.obsidian、.git 等）不归这里管
+        if (!rel.split("/").some((part) => part.startsWith("."))) later(rel, () => this.syncFolder(rel));
+        return;
+      }
+      const selfWrite = this.isSelfWrite(rel);
+      later(rel, () => {
+        if (selfWrite && this.matchesIndex(rel)) return;
+        this.indexFile(rel);
+      });
     });
+    // 没有监听 error 的话，监听出错会让整个服务退出；停掉的只是「外部修改自动同步」
+    watcher.on("error", (err) => console.warn(`[index] 监听笔记文件夹出错，外部修改要重启后才能同步：${(err as Error).message}`));
     return () => {
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();

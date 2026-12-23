@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { writeFileAtomic } from "./atomic.ts";
 import {
   contentHash,
   excerpt,
@@ -170,7 +171,8 @@ export class NoteStore {
     return this.abs(relPath);
   }
 
-  list(): string[] {
+  /** 全部 .md 的相对路径；给了 relDir 就只列那个文件夹里的 */
+  list(relDir = ""): string[] {
     const out: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -183,7 +185,7 @@ export class NoteStore {
         }
       }
     };
-    walk(this.notesRoot);
+    walk(relDir ? this.abs(relDir) : this.notesRoot);
     return out.sort();
   }
 
@@ -707,10 +709,6 @@ export class NoteStore {
   }
 
   private writeAtomic(relPath: string, raw: string): void {
-    const abs = this.abs(relPath);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = `${abs}.tmp-${randomUUID().slice(0, 8)}`;
-    fs.writeFileSync(tmp, raw, "utf8");
-    fs.renameSync(tmp, abs);
+    writeFileAtomic(this.abs(relPath), raw);
   }
 }

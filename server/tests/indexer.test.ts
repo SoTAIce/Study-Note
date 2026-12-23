@@ -433,3 +433,75 @@ test("简卡跟着笔记进索引：改了重写、删了笔记卡也没了（sr
   indexer.indexFile(note.relPath);
   assert.deepEqual(titles(), []);
 });
+
+// ---- data-002：索引不丢、不半截 ----
+
+test("关着应用时把笔记移到别的文件夹：启动后 id 不变，旧路径清掉（data-002）", () => {
+  const { notesRoot, store, db, indexer } = mk();
+  // 新路径排在旧路径前面：先索引到新文件、后清理旧记录
+  const note = store.createAt("z-old/甲.md", { title: "甲", body: "概念 :: 解释" });
+  indexer.reindexAll();
+  const cardsBefore = db.prepare("SELECT id FROM cards").all();
+  fs.mkdirSync(path.join(notesRoot, "a-new"), { recursive: true });
+  fs.renameSync(path.join(notesRoot, "z-old", "甲.md"), path.join(notesRoot, "a-new", "甲.md"));
+
+  indexer.reindexAll();
+  assert.deepEqual(
+    (db.prepare("SELECT id, path FROM notes").all() as Array<{ id: string; path: string }>).map((r) => ({ ...r })),
+    [{ id: note.id, path: "a-new/甲.md" }],
+  );
+  assert.deepEqual(db.prepare("SELECT id FROM cards").all(), cardsBefore, "简卡 id 不变，复习记录才接得上");
+  db.close();
+});
+
+test("索引写到一半出错：整篇退回原样，下次启动会补上，不会留下半截记录（data-002）", () => {
+  const { notesRoot, store, db, indexer } = mk();
+  const note = store.create({ title: "甲", body: "旧内容 #旧标签" });
+  indexer.reindexAll();
+  const abs = path.join(notesRoot, note.relPath);
+  fs.writeFileSync(abs, fs.readFileSync(abs, "utf8").replaceAll("旧", "新"), "utf8");
+  const events: unknown[] = [];
+  indexer.onChange((e) => events.push(e));
+
+  db.exec("CREATE TRIGGER boom BEFORE INSERT ON tags BEGIN SELECT RAISE(ABORT, '写不进去'); END");
+  assert.throws(() => indexer.indexFile(note.relPath), /写不进去/);
+  assert.equal(events.length, 0, "没写成就不通知");
+  const tagsNow = () => (db.prepare("SELECT tag FROM tags").all() as Array<{ tag: string }>).map((r) => r.tag);
+  assert.deepEqual(tagsNow(), ["旧标签"]);
+  assert.equal(indexer.reindexAll().failed, 1);
+  assert.deepEqual(tagsNow(), ["旧标签"]);
+
+  db.exec("DROP TRIGGER boom");
+  assert.equal(indexer.reindexAll().indexed, 1, "上次没写成的这篇要重新索引，不能当成没变跳过");
+  assert.deepEqual(tagsNow(), ["新标签"]);
+  db.close();
+});
+
+test("真实 fs.watch：整个文件夹改名 / 移走，里面的笔记跟着更新，id 不变（data-002）", async () => {
+  const { root, notesRoot, store, db, indexer } = mk();
+  const a = store.createAt("旧名/甲.md", { title: "甲", body: "正文" });
+  const b = store.createAt("旧名/深一层/乙.md", { title: "乙", body: "正文" });
+  store.createAt("旧名的邻居/丙.md", { title: "丙", body: "名字开头一样的文件夹不能受影响" });
+  indexer.reindexAll();
+  const stop = indexer.watch();
+  const rows = () =>
+    (db.prepare("SELECT id, path FROM notes ORDER BY title").all() as Array<{ id: string; path: string }>)
+      .filter((r) => !r.path.startsWith("旧名的邻居/"))
+      .map((r) => `${r.id} ${r.path}`)
+      .sort();
+  const until = async (want: string[], ms = 3000) => {
+    const end = Date.now() + ms;
+    while (JSON.stringify(rows()) !== JSON.stringify(want) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+    assert.deepEqual(rows(), want);
+  };
+  try {
+    fs.renameSync(path.join(notesRoot, "旧名"), path.join(notesRoot, "新名"));
+    await until([`${a.id} 新名/甲.md`, `${b.id} 新名/深一层/乙.md`].sort());
+    fs.renameSync(path.join(notesRoot, "新名"), path.join(root, "移出笔记库"));
+    await until([]);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM notes").get() as { n: number }).n, 1);
+  } finally {
+    stop();
+    db.close();
+  }
+});

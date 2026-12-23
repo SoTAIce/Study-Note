@@ -126,3 +126,24 @@ test("明天到期数：只数明天（本地时间）到期的", () => {
   log.grade("c_b", "n", 3); // 2 天后 = 后天
   assert.equal(log.dueTomorrow(["c_a", "c_b", "c_c", "c_x"]), 1);
 });
+
+test("上次写到一半断电：残行跳过，之后的打分另起一行，不会被残行吃掉（data-002）", () => {
+  const { dataDir, open } = mk();
+  open().grade("c_a", "n1", 3);
+  fs.appendFileSync(reviewLogPath(dataDir), '{"t":"2026-11-15T09:0', "utf8");
+  const log = open();
+  assert.equal(log.skipped, 1);
+  log.grade("c_b", "n1", 4);
+  const reopened = open();
+  assert.ok(reopened.stateOf("c_a"));
+  assert.deepEqual(reopened.stateOf("c_b"), log.stateOf("c_b"));
+});
+
+test("日志里混进不是对象的行：跳过，不影响启动（data-002）", () => {
+  const { dataDir, open } = mk();
+  open().grade("c_a", "n1", 3);
+  fs.appendFileSync(reviewLogPath(dataDir), 'null\n123\n"字"\n[]\n', "utf8");
+  const log = open();
+  assert.equal(log.skipped, 4);
+  assert.ok(log.stateOf("c_a"));
+});

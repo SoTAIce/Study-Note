@@ -386,3 +386,123 @@ test("知识简卡的复习日志跟着备份：latest / 快照 / 月度归档�
   assert.equal(second.uploaded, 1);
   assert.equal(dav.files.get(`latest/${REVIEW_BACKUP_PATH}`), line + line);
 });
+
+// ---- data-002：读不出来 ≠ 删掉了 ----
+
+/** 让某个路径读不出来（被别的程序锁住、没权限），其余照常 */
+function lockPath(t: { mock: { method: typeof import("node:test").mock.method } }, locked: string): void {
+  const deny = (p: unknown) => {
+    if (path.resolve(String(p)) === path.resolve(locked)) {
+      throw Object.assign(new Error(`EBUSY: resource busy or locked, open '${locked}'`), { code: "EBUSY" });
+    }
+  };
+  const readFile = fs.readFileSync;
+  const readDir = fs.readdirSync;
+  t.mock.method(fs, "readFileSync", ((p: never, ...rest: never[]) => {
+    deny(p);
+    return (readFile as (...args: never[]) => unknown)(p, ...rest);
+  }) as never);
+  t.mock.method(fs, "readdirSync", ((p: never, ...rest: never[]) => {
+    deny(p);
+    return (readDir as (...args: never[]) => unknown)(p, ...rest);
+  }) as never);
+}
+
+for (const [what, rel] of [
+  ["一篇笔记", "a.md"],
+  ["一个文件夹", "backend-go"],
+] as const) {
+  test(`${what}暂时读不出来：不当成删除，云端那份留着，状态里说明（data-002）`, async (t) => {
+    const { dataDir, notesRoot } = makeDataDir();
+    configure(dataDir);
+    const dav = fakeWebdav();
+    const service = createBackupService({ dataDir, notesRoot, fetchImpl: dav.fetchImpl });
+    await service.run();
+    fs.writeFileSync(path.join(notesRoot, "c.md"), "# C\n", "utf8");
+
+    lockPath(t, path.join(notesRoot, rel));
+    const result = await service.run();
+    assert.equal(result.removed, 0);
+    assert.ok(dav.files.has("latest/a.md"));
+    assert.ok(dav.files.has("latest/backend-go/b.md"));
+    assert.ok(dav.files.has("latest/c.md"), "读得出来的照常上传");
+    assert.match(service.status().lastError ?? "", /读不出来/);
+
+    // 恢复正常后提示消失
+    t.mock.restoreAll();
+    await service.run();
+    assert.equal(service.status().lastError, null);
+    assert.equal(service.pendingCount(), 0);
+  });
+}
+
+test("整个笔记库读不出来：直接报错，不删云端、不拍空快照、不占用这个月的归档（data-002）", async (t) => {
+  const { dataDir, notesRoot } = makeDataDir();
+  configure(dataDir);
+  const dav = fakeWebdav();
+  let now = new Date("2026-10-31T10:00:00");
+  const service = createBackupService({ dataDir, notesRoot, fetchImpl: dav.fetchImpl, now: () => now });
+  await service.run();
+  const before = [...dav.files.keys()].sort();
+
+  now = new Date("2026-11-01T10:00:00");
+  lockPath(t, notesRoot);
+  await assert.rejects(() => service.run(), /笔记文件夹读不出来/);
+  assert.deepEqual([...dav.files.keys()].sort(), before);
+  assert.match(service.status().lastError ?? "", /笔记文件夹读不出来/);
+
+  t.mock.restoreAll();
+  await service.run();
+  assert.ok(dav.files.has("snapshots/2026-11-01/a.md"));
+  assert.ok(dav.files.has("monthly/2026-11/a.md"));
+  assert.equal(service.status().lastError, null);
+});
+
+test("拍当天快照时有一篇读不出来：能读了就补进当天快照，月度归档等到完整了才拍（data-002）", async (t) => {
+  const { dataDir, notesRoot } = makeDataDir();
+  configure(dataDir);
+  const dav = fakeWebdav();
+  let now = new Date("2026-10-31T10:00:00");
+  const service = createBackupService({ dataDir, notesRoot, fetchImpl: dav.fetchImpl, now: () => now });
+  await service.run();
+
+  now = new Date("2026-11-01T10:00:00");
+  lockPath(t, path.join(notesRoot, "a.md"));
+  await service.run();
+  assert.equal(dav.files.has("snapshots/2026-11-01/a.md"), false);
+  assert.equal(dav.files.has("monthly/2026-11/backend-go/b.md"), false);
+
+  t.mock.restoreAll();
+  assert.equal((await service.run()).skipped, false, "内容没变，但当天快照还缺一篇");
+  assert.ok(dav.files.has("snapshots/2026-11-01/a.md"));
+  assert.ok(dav.files.has("monthly/2026-11/a.md"));
+  assert.equal((await service.run()).skipped, true);
+});
+
+test("过期快照删到一半失败：没删掉的留在清单里，下次接着删（data-002）", async () => {
+  const { dataDir, notesRoot } = makeDataDir();
+  configure(dataDir);
+  const dav = fakeWebdav();
+  let now = new Date("2026-10-01T10:00:00");
+  let failDelete = false;
+  const fetchImpl = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    if (failDelete && init.method === "DELETE" && String(input).endsWith("/b.md")) return new Response(null, { status: 503 });
+    return await dav.fetchImpl(input, init);
+  }) as typeof fetch;
+  const service = createBackupService({ dataDir, notesRoot, fetchImpl, now: () => now });
+  await service.run();
+  const old = "snapshots/2026-10-01";
+  assert.ok(dav.files.has(`${old}/a.md`));
+
+  now = new Date("2026-10-20T10:00:00");
+  failDelete = true;
+  assert.equal((await service.run()).ok, true, "清理失败不影响这次备份的结论");
+  assert.equal(dav.files.has(`${old}/a.md`), false);
+  assert.ok(dav.files.has(`${old}/backend-go/b.md`));
+
+  now = new Date("2026-10-21T10:00:00");
+  failDelete = false;
+  await service.run();
+  assert.equal(dav.files.has(`${old}/backend-go/b.md`), false, "下次要接着删，不能永远留在云端");
+  assert.deepEqual(service.listSnapshots().map((s) => s.day), ["2026-10-21", "2026-10-20"]);
+});

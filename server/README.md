@@ -17,6 +17,7 @@ data/notes/*.md  ──(唯一真源)──►  store.ts  ──►  indexer.ts 
 | `app.ts` | HTTP 闸门（Host / Origin / Content-Type 校验）、静态文件 | 安全闸门有测试 `tests/guard.test.ts`，不要放宽 |
 | `api.ts` | 全部 `/api/*` 路由 | 写笔记前 `indexer.ignoreNext()`，写完 `indexer.indexFile()` |
 | `store.ts` | 笔记读写、原子写、冲突检测（baseHash）、回收站（清空 `emptyTrash`、超过 30 天自动清理 `purgeTrash`）、历史版本 | 所有写入都带 baseHash；整理动作（setGroup / setTemplate）不改 updated、不写历史；改已有笔记（save、恢复历史、从备份恢复）用 `parse.ts` 的 `rewriteFrontmatter` 只改变了的文件头键，应用不认识的键、块状 tags、顺序、换行风格原样保留（data-001），不要再用 `serializeNote` 整块重写已有文件 |
+| `atomic.ts` | 原子写 `writeFileAtomic`（临时文件 + 改名） | 笔记、分组、备份清单 / 状态、撤销还原都用它，别直接 `writeFileSync` 覆盖已有文件（data-002） |
 | `history.ts` | 历史版本命名 / 解析 / 分层稀疏（纯函数） | 设计：`docs/superpowers/specs/2026-11-12-note-history-design.md` |
 | `parse.ts` | frontmatter 解析与序列化、标签/双链提取；只改文件头一行的 `patchFrontmatterGroup` / `patchFrontmatterTemplate`；`stripHtmlComments`（去 `<!-- -->`，代码里的不动、行号不变）；`rewriteFrontmatter` 保存时只改变了的键；文件头按顶格键分组读（块状列表 `tags:\n  - a` 认得出，缩进的嵌套键不顶替外层） | 与前端 `web/src/lib/markdown.ts` 的标签规则保持一致 |
 | `indexer.ts` / `db.ts` / `search.ts` / `index-diff.ts` | SQLite 索引、FTS5 trigram 全文检索；`indexFile` 返回索引前后对比（保存接口据此告诉前端要不要刷新左栏 / 反链） | 索引是派生数据：schema 变了就重建，不做迁移。`notes_fts.note_id` 是 UNINDEXED 列，按它查 / 删会扫整张全文表——要定位单行用 rowid（全文行的 rowid 与 notes 行对齐，SCHEMA_VERSION 4 起）；`reindexAll` 跳过内容 hash 没变的文件，左栏「重建索引」传 force 全量重写。搜索改动后跑 `pnpm bench:search`，索引改动后跑 `pnpm bench:index` |
