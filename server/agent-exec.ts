@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "./atomic.ts";
 import type { NormalizedOp, NormalizedPlan } from "./agent-plan.ts";
 import type { NoteStore } from "./store.ts";
 import type { Indexer } from "./indexer.ts";
@@ -118,7 +119,7 @@ export function executePlan(
   }
 
   const meta: BatchMeta = { planId: plan.id, entries: entries.filter((entry) => entry.ok) };
-  fs.writeFileSync(path.join(dir, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+  writeFileAtomic(path.join(dir, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
 
   return { results };
 }
@@ -153,9 +154,7 @@ export function undoPlan(
       if (entry.kind === "create") {
         if (fs.existsSync(deps.store.absPath(entry.path))) deps.store.moveToTrash(entry.path);
       } else if (entry.snapshot && fs.existsSync(entry.snapshot)) {
-        const abs = deps.store.absPath(entry.path);
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, fs.readFileSync(entry.snapshot));
+        writeFileAtomic(deps.store.absPath(entry.path), fs.readFileSync(entry.snapshot));
       } else {
         skipped.push({ path: entry.path, reason: "快照丢了" });
         continue;

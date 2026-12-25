@@ -1315,6 +1315,53 @@
         "GitHub Actions run 46375813903（提交 34cb047）Ubuntu + Windows 全绿：两边日志都有 697 条测试全过和 E2E「AI 计划修复（ai-004 / ai-006）」一步、共 42 步；已并入 main"
       ],
       "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 节问题 3、5.3 节问题 1 和建议 5。主要靠提示词；另考虑在计划卡片上列出「这批动到的笔记」，方便对照说明。（用户 2026-11-30 批准四个一起修）"
+    },
+    {
+      "id": "data-002",
+      "priority": 4.5,
+      "area": "data",
+      "title": "数据可靠性：备份不误删云端、挪动笔记不丢复习进度、断电不留半截数据",
+      "user_visible_behavior": "笔记或文件夹暂时读不出来时，云端备份原样保留并在备份状态里说明；在资源管理器里移动笔记、给文件夹改名后，应用里跟着更新，复习记录接得上；保存中途断电或关掉程序，索引、分组、备份清单、复习记录都不会坏。",
+      "status": "passing",
+      "verification": [
+        "单测覆盖：读不出来的文件 / 文件夹 / 整个笔记库、当天快照补齐、过期快照接着删、移动后 id 不变、索引整篇回退、真实 fs.watch 下文件夹改名、复习日志残行、原子写",
+        "./init.sh 全绿 + CI 两平台全绿（含 E2E）"
+      ],
+      "evidence": [
+        "2026-12-23 新增测试先在旧代码上跑，备份、索引、复习记录的 9 条全部失败（问题属实），改完全过",
+        "类型检查、709 个单元 / 接口测试、四个基准、构建全过；本机没有浏览器，E2E 等 CI",
+        "GitHub Actions run 51327138519（提交 b897262）Ubuntu + Windows 全绿：两边都是 709 条测试 + E2E 42 步；未并入 main，等用户决定",
+        "真实启动服务：运行中给文件夹改名、关掉后再移动文件夹，/api/notes 都是新路径、同一个 id"
+      ],
+      "notes": "代价：首次建库（或点「重建索引」）1 万篇约从 2.3 秒变成 3.4 秒，因为每篇单独一个 SAVEPOINT；平时启动不变（约 0.2 秒）。旧版本里移动过、id 已经带上后缀的笔记，点一次左栏「重建索引」恢复原 id。"
+    },
+    {
+      "id": "links-001",
+      "priority": 12.5,
+      "area": "editor",
+      "title": "代码块里的 [[ ]] 不当成双链",
+      "user_visible_behavior": "笔记里贴了 bash 的 `if [[ -f x ]]` 或 `a[[0]]` 这类代码，反链和「链接到」里不再出现假链接。",
+      "status": "not_started",
+      "verification": [
+        "parse.test.ts：围栏代码块和行内代码里的 [[ ]] 不算链接",
+        "改完 SCHEMA_VERSION 加一，旧索引自动重建"
+      ],
+      "evidence": [],
+      "notes": "2026-12-23 做 data-002 时发现：extractTags 会先去掉代码，extractLinks 不会。"
+    },
+    {
+      "id": "repo-004",
+      "priority": 21.5,
+      "area": "repo",
+      "title": "去掉写死的 paper-reader 配置路径",
+      "user_visible_behavior": "没有变化；代码里不再写死某台电脑的路径。",
+      "status": "not_started",
+      "verification": [
+        "server/ai.ts 不含本机绝对路径",
+        "已有的 AI 配置照常读取，未配置时提示去设置"
+      ],
+      "evidence": [],
+      "notes": "server/ai.ts 的 PAPER_READER_CONFIG 会从 D:\\work\\paper-reader 借 Key。动之前先问用户还要不要这个「借 Key」。"
     }
   ]
 }
