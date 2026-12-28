@@ -432,7 +432,24 @@ export function normalizePlan(
       // 正文没变但要改组：仍然是一条有效动作，交给 setGroup（整理不算编辑）
       const currentGroup = current.group;
       const groupChanged = (group ?? "").trim().toLowerCase() !== currentGroup.trim().toLowerCase();
-      if (group && groupChanged) {
+      if (rewriteMeta) {
+        // fix-206：正文没变、只改了标题 / 标签（可能还换了组）：当成改标题标签，不能悄悄丢掉
+        const detail = metaDetail(rewriteMeta, current);
+        if (group && groupChanged) detail.push(`分组 →「${group}」`);
+        push({
+          index: 0,
+          kind: "set_meta",
+          path: relRaw,
+          title: current.title || path.posix.basename(relRaw, ".md"),
+          before: { exists: true, raw: current.raw, hash: current.hash },
+          after: current.body,
+          add: 0,
+          del: 0,
+          meta: rewriteMeta,
+          ...(group && groupChanged ? { group } : {}),
+          detail: detail.join("；"),
+        });
+      } else if (group && groupChanged) {
         push({
           index: 0,
           kind,
@@ -446,7 +463,7 @@ export function normalizePlan(
           groupOnly: true,
         });
       }
-      continue; // 正文与原文相同 = 空操作
+      continue; // 正文、标题、标签、分组都没变 = 空操作
     }
     push({
       index: 0,

@@ -3816,6 +3816,19 @@ button.stat-card:hover {
   font-family: var(--font-mono, monospace);
 }
 
+/* fix-206：卡片每行的路径（小字）和展开后的逐行差异 */
+.plan-op__path {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+.plan-op__diff-view {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
 /* fix-202：合并展开的一组只能一起勾选 */
 .plan-op__bundle {
   flex-basis: 100%;

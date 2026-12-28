@@ -1,6 +1,8 @@
 import { useState } from "react";
 import Preview from "./Preview.tsx";
-import { canExecute, diffLabel, opLabel, planParts, planSummary, toggleSkipped, type PlanOpView } from "../lib/plan-view.ts";
+import { bodyOfRaw, canExecute, diffLabel, opLabel, planParts, planSummary, toggleSkipped, type PlanOpView } from "../lib/plan-view.ts";
+import { diffLines, foldUnchanged } from "../lib/diff.ts";
+import DiffView from "./DiffView.tsx";
 import type { ExecuteResult, StoredPlanView, UndoResult } from "../agent-api.ts";
 
 type Props = {
@@ -93,6 +95,7 @@ export default function PlanCard({ plan, busy, onExecute, onUndo }: Props) {
                 aria-expanded={expanded === op.index}
               >
                 <span className="plan-op__label">{opLabel(op)}</span>
+                {op.title && op.title !== op.path ? <span className="plan-op__path">{op.path}</span> : null}
                 <span className={`plan-op__diff${op.kind === "trash" ? " is-danger" : ""}`}>{diffLabel(op)}</span>
               </button>
               {op.detail ? <p className="plan-op__detail">{op.detail}</p> : null}
@@ -106,16 +109,29 @@ export default function PlanCard({ plan, busy, onExecute, onUndo }: Props) {
               ) : null}
               {expanded === op.index ? (
                 <div className="plan-op__preview">
-                  {op.before?.exists ? (
-                    <details>
-                      <summary>改动前</summary>
-                      <Preview markdown={op.before.raw ?? ""} onOpenWikilink={() => {}} onFilterTag={() => {}} />
+                  {op.before?.exists && op.kind !== "trash" ? (
+                    <details open>
+                      <summary>逐行差异</summary>
+                      <div className="plan-op__diff-view">
+                        <DiffView
+                          rows={foldUnchanged(diffLines(bodyOfRaw(op.before.raw ?? ""), op.after ?? ""), 3)}
+                          label={`${op.title || op.path} 的改动`}
+                        />
+                      </div>
                     </details>
                   ) : null}
-                  <details open>
-                    <summary>改动后</summary>
-                    <Preview markdown={op.after ?? ""} onOpenWikilink={() => {}} onFilterTag={() => {}} />
-                  </details>
+                  {op.before?.exists ? (
+                    <details open={op.kind === "trash"}>
+                      <summary>改动前</summary>
+                      <Preview markdown={bodyOfRaw(op.before.raw ?? "")} onOpenWikilink={() => {}} onFilterTag={() => {}} />
+                    </details>
+                  ) : null}
+                  {op.kind !== "trash" ? (
+                    <details open={!op.before?.exists}>
+                      <summary>改动后</summary>
+                      <Preview markdown={op.after ?? ""} onOpenWikilink={() => {}} onFilterTag={() => {}} />
+                    </details>
+                  ) : null}
                 </div>
               ) : null}
             </li>

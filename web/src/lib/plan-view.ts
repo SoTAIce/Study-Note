@@ -74,9 +74,17 @@ export function canExecute(ops: PlanOpView[], skipped: Set<number>, trashConfirm
   return true;
 }
 
+/** 卡片每行的主标签：符号 + 笔记标题（fix-206：以前显示的是文件路径；路径在卡片上用小字另行显示） */
 export function opLabel(op: PlanOpView): string {
   const mark = op.kind === "create" ? "＋" : op.kind === "trash" ? "✗" : "✎";
-  return `${mark} ${op.path}`;
+  return `${mark} ${op.title || op.path}`;
+}
+
+/** 笔记原文去掉开头的文件头（fix-206：「改动前」以前把文件头当正文渲染，和「改动后」的正文对不齐） */
+export function bodyOfRaw(raw: string): string {
+  const text = raw.replace(/^\uFEFF/, "");
+  const m = text.match(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
+  return m ? text.slice(m[0].length).replace(/^\r?\n/, "") : text;
 }
 
 export function diffLabel(op: PlanOpView): string {

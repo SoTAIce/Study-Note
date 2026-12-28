@@ -2249,6 +2249,15 @@ try {
       expect((await card.locator(".plan-card__meta").textContent()).includes("局部修改 1"), "卡片统计里应写「局部修改 1」");
       const detail = await card.locator(".plan-op__detail").first().textContent();
       expect(detail.includes("改了 1 处") && detail.includes("#e2e #整理"), `应说清改了几处、标签变成什么：${detail}`);
+      // fix-206：行标签是笔记标题（路径小字跟在后面），展开后有逐行差异，「改动前」不带文件头
+      const row = card.locator(".plan-op").first();
+      expect((await row.locator(".plan-op__label").textContent()).includes("AI 局部修改"), "行标签应是笔记标题");
+      expect((await row.locator(".plan-op__path").textContent()) === rel, "路径用小字显示");
+      await row.locator(".plan-op__main").click();
+      const added = await row.locator(".diff__line--add").allTextContents();
+      expect(added.some((line) => line.includes("见 [[E2E 双链]]")), `逐行差异里应有新增的那行：${added.join(" | ")}`);
+      await row.locator("summary", { hasText: "改动前" }).click();
+      expect(!(await row.locator(".plan-op__preview").textContent()).includes("title: AI 局部修改"), "改动前不应把文件头当正文");
       await page.screenshot({ path: path.join(artifacts, "34-ai-edit-plan.png") });
 
       await card.getByRole("button", { name: "执行这批改动" }).click();
