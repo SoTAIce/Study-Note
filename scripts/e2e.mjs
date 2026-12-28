@@ -2061,6 +2061,8 @@ try {
     await dragFiles(".editor__title", [{ name: "随手记.txt", content: "x", type: "text/plain" }]);
     await page.getByText("只能导入 .md 文件").waitFor({ timeout: 3000 });
     expect((await page.locator(".drop-overlay").count()) === 0 && (await dialog.count()) === 0, "不弹框、遮罩消失");
+    // 导入的那篇在这一步里一直开着，图片 404 可能晚到：步骤结束前再放过一次（只放过这一种）
+    dropExpectedImage404();
   });
 
   await step("帮助：? 打开速查并筛选、输入框里 ? 不打开、Ctrl+K 找到帮助、读手册并章内跳转、生成练习笔记连读、动手改双链、删除练习笔记", async () => {

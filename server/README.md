@@ -51,4 +51,4 @@ data/notes/*.md  ──(唯一真源)──►  store.ts  ──►  indexer.ts 
 - `agent-plan.ts`：整篇改写正文没变、只改标题 / 标签 / 分组时当成 `set_meta`（fix-206，以前被当成只改分组、标题标签丢了）；合并改双链时跳过代码块和行内代码（fix-210）。
 - `ai.ts` / `ai-runtime.ts`：`streamAi` / `streamActiveAi` 多一个 `onFinish(reason)`，报出 `stop` 还是 `length`（被输出上限截断）；超时按 `aiTimeoutMs(maxTokens)` 放宽（至少 120 秒，最多 15 分钟）。`arrange.ts` 自由模式被截断时回 422 `ARRANGE_TRUNCATED`（fix-207）。
 - `api.ts`：回收站还原的条目名非法 / 不存在回 400（fix-210）；`PUT /api/agent/providers` 认 `clearApiKeys`。
-
+- fix-211：`agent.ts` 的 `compactRounds` 把工具调用参数也算进一轮的字数；`compactContext` 再把整段对话封顶在 `KEEP_HISTORY_CHARS`（16 万字），只在用户消息处切、最新一问起全留，`runTurn` 发给模型前用它。

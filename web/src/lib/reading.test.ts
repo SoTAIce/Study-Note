@@ -15,6 +15,7 @@ import {
   parseSplitRatio,
   ratioFromPointer,
   parsePositions,
+  positionOf,
   parseWidth,
   readingLayout,
   rememberPosition,
@@ -64,19 +65,31 @@ test("阅读比例：0–1，内容不够一屏时为 0", () => {
 });
 
 test("阅读位置：坏数据当没有；最近读的在最后；超上限丢最早的；开头和读完不记", () => {
-  assert.deepEqual(parsePositions(null), {});
-  assert.deepEqual(parsePositions("not json"), {});
-  assert.deepEqual(parsePositions("[1]"), {});
-  assert.deepEqual(parsePositions('{"a":0.5,"b":"x","c":7}'), { a: 0.5, c: 1 });
+  assert.deepEqual(parsePositions(null), []);
+  assert.deepEqual(parsePositions("not json"), []);
+  assert.deepEqual(parsePositions("[1]"), []);
+  // 旧的对象格式照样能读
+  assert.deepEqual(parsePositions('{"a":0.5,"b":"x","c":7}'), [["a", 0.5], ["c", 1]]);
+  assert.deepEqual(parsePositions('[["a",0.5],["b","x"],["c",7]]'), [["a", 0.5], ["c", 1]]);
 
-  let map = rememberPosition({}, "a", 0.25);
-  map = rememberPosition(map, "b", 0.5);
-  map = rememberPosition(map, "a", 0.3333);
-  assert.deepEqual(Object.keys(map), ["b", "a"]);
-  assert.equal(map.a, 0.333);
-  assert.deepEqual(Object.keys(rememberPosition(map, "c", 0.5, 2)), ["a", "c"]);
-  assert.equal(rememberPosition(map, "a", 0).a, undefined);
-  assert.equal(rememberPosition(map, "a", 1).a, undefined);
+  let list = rememberPosition([], "a", 0.25);
+  list = rememberPosition(list, "b", 0.5);
+  list = rememberPosition(list, "a", 0.3333);
+  assert.deepEqual(list.map(([id]) => id), ["b", "a"]);
+  assert.equal(positionOf(list, "a"), 0.333);
+  assert.deepEqual(rememberPosition(list, "c", 0.5, 2).map(([id]) => id), ["a", "c"]);
+  assert.equal(positionOf(rememberPosition(list, "a", 0), "a"), undefined);
+  assert.equal(positionOf(rememberPosition(list, "a", 1), "a"), undefined);
+  // 存进 localStorage 再读出来顺序不变
+  assert.deepEqual(parsePositions(JSON.stringify(list)), list);
+});
+
+test("阅读位置（fix-211，审查 L9）：全数字的笔记 id 按读的先后淘汰，刚读的不会被先丢", () => {
+  let list = rememberPosition([], "20261228", 0.5, 3);
+  for (const id of ["a1", "b2", "c3"]) list = rememberPosition(list, id, 0.5, 3);
+  list = rememberPosition(list, "12345678", 0.5, 3);
+  assert.deepEqual(list.map(([id]) => id), ["b2", "c3", "12345678"]);
+  assert.deepEqual(parsePositions(JSON.stringify(list)).map(([id]) => id), ["b2", "c3", "12345678"]);
 });
 
 test("行宽设置：未知值回到「中」", () => {

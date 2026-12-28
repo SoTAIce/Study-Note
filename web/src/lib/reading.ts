@@ -49,33 +49,47 @@ export function scrollRatio(scrollTop: number, scrollHeight: number, clientHeigh
   return Math.min(1, Math.max(0, scrollTop / room));
 }
 
-export type Positions = Record<string, number>;
+/**
+ * 读到的位置表：按「最早读的在前、最近读的在后」排好的 [笔记 id, 比例] 数组（fix-211，审查 L9）。
+ * 以前用对象存，全数字的 id 是整数键，JS 总把它排在最前，刚读的就会被当成最早的淘汰。
+ * localStorage 里旧的对象格式照样能读（按对象原来的顺序）。
+ */
+export type Positions = Array<[string, number]>;
 
 /** localStorage 里读出的位置表；坏数据当没有 */
 export function parsePositions(raw: string | null): Positions {
-  if (!raw) return {};
+  if (!raw) return [];
   try {
     const value = JSON.parse(raw) as unknown;
-    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-    const out: Positions = {};
-    for (const [id, ratio] of Object.entries(value as Record<string, unknown>)) {
-      if (typeof ratio === "number" && Number.isFinite(ratio)) out[id] = Math.min(1, Math.max(0, ratio));
+    const entries: unknown[] = Array.isArray(value)
+      ? value
+      : value && typeof value === "object"
+        ? Object.entries(value as Record<string, unknown>)
+        : [];
+    const out: Positions = [];
+    for (const entry of entries) {
+      if (!Array.isArray(entry) || entry.length !== 2) continue;
+      const [id, ratio] = entry as [unknown, unknown];
+      if (typeof id !== "string" || typeof ratio !== "number" || !Number.isFinite(ratio)) continue;
+      out.push([id, Math.min(1, Math.max(0, ratio))]);
     }
     return out;
   } catch {
-    return {};
+    return [];
   }
+}
+
+/** 一篇读到的比例，没记过是 undefined */
+export function positionOf(positions: Positions, id: string): number | undefined {
+  return positions.find(([key]) => key === id)?.[1];
 }
 
 /** 记住一篇读到的位置：最近读的排在最后，超过上限丢掉最早的 */
 export function rememberPosition(positions: Positions, id: string, ratio: number, cap = 200): Positions {
-  const next: Positions = {};
-  for (const [key, value] of Object.entries(positions)) if (key !== id) next[key] = value;
+  const next: Positions = positions.filter(([key]) => key !== id);
   // 读到最开头或几乎读完就不必记：下次从头开始
-  if (ratio > 0.01 && ratio < 0.99) next[id] = Math.round(ratio * 1000) / 1000;
-  const keys = Object.keys(next);
-  for (const key of keys.slice(0, Math.max(0, keys.length - cap))) delete next[key];
-  return next;
+  if (ratio > 0.01 && ratio < 0.99) next.push([id, Math.round(ratio * 1000) / 1000]);
+  return next.slice(Math.max(0, next.length - cap));
 }
 
 /** 固定档的版心宽度（px） */

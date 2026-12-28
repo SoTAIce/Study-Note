@@ -1449,7 +1449,7 @@
       "area": "fix",
       "title": "AI 读文件工具能读笔记库，同时挡住数据目录里的 config / 会话 / 历史和钥匙目录",
       "user_visible_behavior": "AI 对话里 read_file / read_dir 能读笔记库里的文件和附件；data 下的 config.json、chats、.history 以及 %APPDATA%\\StudyNotes 仍然读不到。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖",
         "界面部分进 E2E",
@@ -1458,7 +1458,8 @@
       "evidence": [
         "2026-12-28 agent-tools.ts：禁读规则改成 DenyRule（denied：数据目录、钥匙目录 secretDir()；allowed：笔记库 notesRoot），read_file / read_dir 共用；笔记库在 data 里面也能读，config.json、chats、钥匙目录即使白名单写了根目录也读不到；删掉过时的「明文」注释（G2、G12、L6）",
         "测试：agent-read-guard.test.ts（生产布局：读笔记 / 列附件成功；config.json、chats、钥匙目录被拒，白名单放开根目录也拒）",
-        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步",
+        "GitHub Actions run 52240137431（73b656d）Ubuntu + Windows 全绿，日志里有本条的新测试 / E2E 步骤（723 测试、E2E 43 步）；已快进并入 main"
       ],
       "notes": "docs/审查报告-2026-12-28.md G2（dataDir 整体拒读把 data/notes 也挡了，生产布局下 read_file / read_dir 读笔记永远失败）、G12（钥匙目录没挡）、L6（过时注释）。抽查属实。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
@@ -1468,7 +1469,7 @@
       "area": "fix",
       "title": "计划卡片看得清：显示笔记标题、逐行差异、改动前不渲染文件头；只改标题标签的改写不被丢",
       "user_visible_behavior": "卡片每行显示笔记标题；展开看到逐行差异；只改标题 / 标签的整篇改写也会生效。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖",
         "界面部分进 E2E",
@@ -1477,7 +1478,8 @@
       "evidence": [
         "2026-12-28 PlanCard：每条写笔记标题、路径小字；展开后「逐行差异」（DiffView，折叠到改动附近 3 行，trash 不显示）；「改动前」用 bodyOfRaw 去掉文件头（G9）；agent-plan.ts 整篇改写正文不变、只改标题 / 标签 / 分组时转成 set_meta（G3，以前标题标签被丢）。冲突显眼程度（AG-4）在 fix-201 已回 counts、卡片显示「冲突跳过」",
         "测试：plan-view.test.ts opLabel 改为期望标题（ai-004 时期望路径，这是本条的行为改动，不是放宽）+ 路径兜底 + bodyOfRaw（BOM / CRLF）；review-fixes.test.ts G3；E2E ai-001 那步加查标题、路径小字、差异里的新增行、改动前没有文件头",
-        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步",
+        "GitHub Actions run 52240137431（73b656d）Ubuntu + Windows 全绿，日志里有本条的新测试 / E2E 步骤（723 测试、E2E 43 步）；已快进并入 main"
       ],
       "notes": "docs/审查报告-2026-12-28.md G1（ai-004 标称卡片显示标题，plan-view.ts opLabel 仍显示路径——抽查属实）、G9（无差异视图、改动前把文件头当正文）、G3（rewrite 正文不变只改标题标签被静默丢）。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
@@ -1487,7 +1489,7 @@
       "area": "fix",
       "title": "自由规整：识别输出被截断；标题清洗补全（「一、背景」「**背景**」「背景 说明」）；去掉残留围栏；核对按词边界",
       "user_visible_behavior": "自由规整被截断时提示而不是把半截当整篇；更多写法的小节标题能改回模板名；核对不会因为 1200 里含 12 就漏报。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖",
         "界面部分进 E2E",
@@ -1496,7 +1498,8 @@
       "evidence": [
         "2026-12-28 ai.ts streamAi 读 finish_reason，ai-runtime.ts 把 Anthropic / Gemini 的 finishReason 带出来（onFinish）；arrange.ts 自由模式被截断回 422 ARRANGE_TRUNCATED（G6）；超时按 aiTimeoutMs(maxTokens) 放宽；normalizeFreeHeadings 认「一、」「（二）」「第三节」「**背景**」「背景 说明」、~~~ 围栏（G7）；cleanFreeReply 围栏后跟话不留孤立 ```（L2）；coverage 数字 / 术语按词边界（L3）；restoreMissing 跳过代码块里的 # （L4）",
         "测试：arrange-api.test.ts 截断 422 不写盘；arrange.test.ts 标题写法、围栏；coverage.test.ts 词边界、补回跳过代码块；review-fixes.test.ts aiTimeoutMs",
-        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步",
+        "GitHub Actions run 52240137431（73b656d）Ubuntu + Windows 全绿，日志里有本条的新测试 / E2E 步骤（723 测试、E2E 43 步）；已快进并入 main"
       ],
       "notes": "docs/审查报告-2026-12-28.md G6、G7、L2、L3、L4。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
@@ -1506,7 +1509,7 @@
       "area": "fix",
       "title": "拖入导入：前端预览和服务端对文件头的判断一致（Obsidian 顶格列表写法）",
       "user_visible_behavior": "导入 Obsidian 写的 .md（tags: 下面是顶格 - a）时，确认框预填的标题是文件自带的标题。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖",
         "界面部分进 E2E",
@@ -1515,7 +1518,8 @@
       "evidence": [
         "2026-12-28 web/src/lib/md-import.ts 的文件头判断改成和 server/parse.ts looksLikeFrontmatter 逐条一致（顶格 `- a` 列表、至少一个键）（G8）",
         "测试：review-fixes.test.ts 用 6 种样本（Obsidian、CRLF+BOM、带引号、值里有冒号、不像文件头的块、只有分隔线）比较前端预览和服务端 previewImport 的标题和正文是否带 ---，全一致；Obsidian 样本标题 = 文件头 title、保留键 tags / aliases",
-        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步",
+        "GitHub Actions run 52240137431（73b656d）Ubuntu + Windows 全绿，日志里有本条的新测试 / E2E 步骤（723 测试、E2E 43 步）；已快进并入 main"
       ],
       "notes": "docs/审查报告-2026-12-28.md G8（v5.ts 复现）。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
@@ -1525,7 +1529,7 @@
       "area": "fix",
       "title": "配置文件损坏时不悄悄覆盖：config.json 先备份并提示；templates.json 坏时新建笔记退回不用模板",
       "user_visible_behavior": "config.json 损坏时设置页和启动日志明确提示、保存前自动备份原文件，其他设置不会悄悄丢；templates.json 损坏时照样能新建笔记，并提示模板文件坏了。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖",
         "界面部分进 E2E",
@@ -1534,7 +1538,8 @@
       "evidence": [
         "2026-12-28 config.ts：configCorrupt / configBackups；写盘前坏文件改名备份 config.json.bad-<时间>；main.ts 启动警告；secretStatus 带 configCorrupt / configBackups，SecretNotice 提示。templates.ts resolveNewNoteTemplate 没指定模板时 templates.json 坏了当不用模板；App 读不到模板弹提示",
         "测试：review-fixes.test.ts（坏 config：读为空、报损坏、保存前备份原文、之后报有备份、再保存不重复备份；坏 templates：未指定模板返回 null、指定了仍报错）；secrets(-api).test.ts 的 status 期望补上两个新字段",
-        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步",
+        "GitHub Actions run 52240137431（73b656d）Ubuntu + Windows 全绿，日志里有本条的新测试 / E2E 步骤（723 测试、E2E 43 步）；已快进并入 main"
       ],
       "notes": "docs/测试报告-2026-12-28-会话测试.md 4.2 CFG-1（坏 config.json 被当空配置，下次保存整份覆盖）、4.4 P-2（坏 templates.json 时不带模板的新建 500）。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
@@ -1544,7 +1549,7 @@
       "area": "fix",
       "title": "小问题一批：快速捕获 Esc、回收站非法名 400、错误提示去技术前缀、标题框偏窄、计划工具过时说明、配方自相矛盾、清空 Key、规整结果误关、帮助面板 aria 等",
       "user_visible_behavior": "这些小毛病都修掉。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖",
         "界面部分进 E2E",
@@ -1553,7 +1558,8 @@
       "evidence": [
         "2026-12-28：CaptureModal 容器上 Esc（Q-3）；回收站还原非法名 / 不存在回 400（T-1）；api.errorMessage 去「参数错误：」（G-4）；编辑页标题区工具栏可换行（右栏开着 1440 宽时标题 673px 不截断，截图核对）；propose_plan 说明和配方去掉过时 / 自相矛盾的说法（G11）；合并改双链跳过代码（L1）；服务商「清除 Key」+ maxTokens 清空回默认（L5）；右栏配方先确认存盘成功（L7）；HelpPanel tab/tabpanel aria（L10）；规整预览有结果时点遮罩先确认（L11，用应用内确认框）。审查报告标「可疑」的 L8 / L9 / L13 本条没做，挪到新条目 fix-211",
         "测试：review-fixes.test.ts L1、G11、errorMessage、清除 Key / maxTokens；agent-loop.test.ts 原来锁住过时说明的断言改成新说法；ai-recipes.test.ts 补标签配方要求一条 edit、不再出现 set_meta；E2E 新步骤「小问题修复（fix-210）」：快速捕获点标题后 Esc 关闭、回收站非法名 400",
-        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步",
+        "GitHub Actions run 52240137431（73b656d）Ubuntu + Windows 全绿，日志里有本条的新测试 / E2E 步骤（723 测试、E2E 43 步）；已快进并入 main"
       ],
       "notes": "docs/测试报告-2026-12-28-会话测试.md 4.3 Q-3、4.5（T-1、G-4、标题框）；docs/审查报告-2026-12-28.md G11、L1、L5、L7、L8、L9、L10、L11、L13。 用户 2026-12-28 批准接着修 fix-205 起。 2026-12-28：L8 / L9 / L13（审查报告标「可疑」）挪到 fix-211。"
     },
@@ -1566,12 +1572,35 @@
       ],
       "id": "fix-211",
       "title": "审查报告里标「可疑」的三条：对话上下文预算、阅读位置淘汰顺序、合并不改别名双链",
-      "status": "not_started",
+      "status": "in_progress",
       "priority": 6.11,
       "description": "L8：上下文压缩不计入 assistant 工具调用参数，被拒的大计划一直留在上下文里，聊天历史也不封顶（server/agent.ts）。L9：阅读位置表用对象存，全数字的 id 是整数键会排在最前、先被淘汰（web/src/lib/reading.ts rememberPosition）。L13：merge 只改 [[标题]]，不改通过 aliases 指过去的双链（server/agent-plan.ts）。三条都要先复现确认。",
       "user_visible_behavior": "长对话不会因为被拒的大计划越来越慢 / 超上下文；读到的位置不会因为笔记 id 是纯数字被提前忘掉；合并笔记后用别名写的双链也指向新笔记。",
+      "evidence": [
+        "2026-12-28 L8 复现：5 轮被拒的大计划（每轮参数 20 万字、结果一句话）+ 300 条聊天，compactRounds 后原样 130 万字发给模型。修：compactRounds 把工具调用参数算进一轮的字数；新 compactContext 在其后按 KEEP_HISTORY_CHARS（16 万字）从最早的整段对话省略，只在用户消息处切，最后一条用户消息起全留，runTurn 改用它。同样数据降到 16 万字",
+        "L9 复现：全数字 id 的笔记刚读完就被淘汰（JS 对象整数键排最前）。修：web/src/lib/reading.ts 位置表改成有序数组 [id, 比例]，加 positionOf；旧的对象格式照样能读；ReadingPane 改用 positionOf",
+        "L13 复核：应用只按标题解析双链（indexer.ts 用 target_title = 笔记标题补 target_id），aliases 从不识别，[[别名]] 合并前后都是缺失链接，合并没有让原本能用的链接失效，不算本条的 bug；支持 Obsidian 别名属于新功能，登记为 link-003（等用户决定）",
+        "测试：review-fixes.test.ts L8 两条（参数计入字数且 tool 配对不断；历史封顶在用户消息处切、最新一问保留、没超原样返回）；reading.test.ts 位置表改成数组的断言 + 全数字 id 淘汰顺序（这是本条的格式改动，不是放宽）",
+        "顺带的支撑修复：E2E 拖入导入那步，导入的笔记一直开着，图片 404 可能在中途过滤之后才到（本次 init.sh 第一次跑撞到一次）；步骤结尾再过滤一次，只放过这一种 404",
+        "LANG=C.UTF-8 ./init.sh 全绿：726 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+      ],
+      "notes": "来自 docs/审查报告-2026-12-28.md L8、L9、L13（可疑，需要先验证）。从 fix-210 拆出。 用户 2026-12-28 选择先做 fix-211。"
+    },
+    {
+      "id": "link-003",
+      "area": "fix",
+      "title": "双链认 Obsidian 的 aliases（别名）",
+      "status": "not_started",
+      "priority": 7.5,
+      "description": "文件头 aliases 里的名字也能被 [[别名]] 解析到这篇（索引、反向链接、补全、合并时改链）。目前应用只按标题解析，aliases 只是原样保留。",
+      "user_visible_behavior": "从 Obsidian 搬来的笔记里用别名写的双链能点通，合并笔记时也会跟着改。",
+      "verification": [
+        "单测 / 接口测试覆盖",
+        "界面部分进 E2E",
+        "./init.sh 全绿 + CI 两平台全绿"
+      ],
       "evidence": [],
-      "notes": "来自 docs/审查报告-2026-12-28.md L8、L9、L13（可疑，需要先验证）。从 fix-210 拆出。"
+      "notes": "fix-211 复核审查 L13 时发现。等用户决定要不要做。"
     }
   ]
 }
