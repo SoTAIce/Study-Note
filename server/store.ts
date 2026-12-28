@@ -708,6 +708,14 @@ export class NoteStore {
     return this.read(relPath);
   }
 
+  /**
+   * 原样写回一篇笔记的完整原文（fix-204：AI 计划撤销时还原快照用）。
+   * 走越界校验和原子写（先写临时文件再改名），不顶 updated、不存历史——这是「还原」，不是一次新的编辑。
+   */
+  writeRawAtomic(relPath: string, raw: string): void {
+    this.writeAtomic(relPath, raw);
+  }
+
   private writeAtomic(relPath: string, raw: string): void {
     writeFileAtomic(this.abs(relPath), raw);
   }

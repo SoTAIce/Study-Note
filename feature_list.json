@@ -561,7 +561,7 @@
     },
     {
       "id": "perf-004",
-      "priority": 13,
+      "priority": 6.5,
       "area": "perf",
       "title": "列表分页与准确计数",
       "user_visible_behavior": "超过 2000 篇时列表可继续加载，「全部笔记」计数准确；created 列有索引。",
@@ -570,7 +570,7 @@
         "api 测试：分页与计数"
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "2026-12-28 会话实测（docs/测试报告-2026-12-28-会话测试.md 4.1）：2500 篇时「全部笔记」列表、计数、首页统计都停在 2000，最早 500 篇看不到且无提示；api.ts /api/notes 与 /api/timeline 写死 LIMIT 2000。优先级提前。"
     },
     {
       "id": "perf-005",
@@ -1241,7 +1241,7 @@
       "area": "ai",
       "title": "同一计划里改同一篇的多条动作合成一条（含合并自动展开的改双链），不再自己和自己冲突",
       "user_visible_behavior": "AI 在一个计划里对同一篇既改双链又补标签又改正文时，执行全部生效，不再出现「在执行前被改过」被跳过；同一篇既要删又要改时，计划阶段就拒绝并让模型改。改写 / 追加动作在卡片上显示笔记标题而不是文件名。",
-      "status": "passing",
+      "status": "in_progress",
       "verification": [
         "单测 / 接口测试覆盖",
         "E2E",
@@ -1254,7 +1254,7 @@
         "LANG=C.UTF-8 ./init.sh 全绿：697 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
         "GitHub Actions run 46375813903（提交 34cb047）Ubuntu + Windows 全绿：两边日志都有 697 条测试全过和 E2E「AI 计划修复（ai-004 / ai-006）」一步、共 42 步；已并入 main"
       ],
-      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 / 5.3 / 5.4 节和建议 1、5（rewrite 标题显示文件名）。代码核实：normalizePlan 每条动作都拿磁盘原文算，同一路径第二条起执行时 baseHash 不符被判 conflict；agent-plan.test.ts「append / rewrite 的 group 也保留在计划里」断言的正是两条分开的旧行为，修复时需随行为改成断言合成后的结果。（用户 2026-11-30 批准四个一起修）"
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 / 5.3 / 5.4 节和建议 1、5（rewrite 标题显示文件名）。代码核实：normalizePlan 每条动作都拿磁盘原文算，同一路径第二条起执行时 baseHash 不符被判 conflict；agent-plan.test.ts「append / rewrite 的 group 也保留在计划里」断言的正是两条分开的旧行为，修复时需随行为改成断言合成后的结果。（用户 2026-11-30 批准四个一起修） 2026-12-28 审查（docs/审查报告-2026-12-28.md）结论：G1：卡片显示标题只改了服务端，界面 opLabel 仍显示路径；状态从 passing 改回 in_progress，修复归入 fix-206 / fix-207，ai-007 待真实模型复测。"
     },
     {
       "id": "ai-005",
@@ -1262,7 +1262,7 @@
       "area": "ai",
       "title": "自由规整：小节标题严格照抄模板（不把提示说明拼进标题）、同一信息不在多个小节重复",
       "user_visible_behavior": "自由模式整理后的小节标题和模板一字不差（不会变成「## 背景：为什么做、要解决什么问题」）；同一段内容不在背景和踩坑里各写一遍。",
-      "status": "passing",
+      "status": "in_progress",
       "verification": [
         "单测 / 接口测试覆盖",
         "E2E",
@@ -1274,7 +1274,7 @@
         "LANG=C.UTF-8 ./init.sh 全绿：697 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
         "GitHub Actions run 46375813903（提交 34cb047）Ubuntu + Windows 全绿：两边日志都有 697 条测试全过和 E2E「AI 计划修复（ai-004 / ai-006）」一步、共 42 步；已并入 main"
       ],
-      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.1 节（A3）、第 6 节第 2、3 条和建议 2。打算：提示词强调标题逐字照抄、不重复；服务端把「## 小节名：…」「## 小节名（…）」清洗回「## 小节名」。（用户 2026-11-30 批准四个一起修）"
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.1 节（A3）、第 6 节第 2、3 条和建议 2。打算：提示词强调标题逐字照抄、不重复；服务端把「## 小节名：…」「## 小节名（…）」清洗回「## 小节名」。（用户 2026-11-30 批准四个一起修） 2026-12-28 审查（docs/审查报告-2026-12-28.md）结论：G10：verification 写了 E2E 但没做；G7：标题清洗漏常见写法；状态从 passing 改回 in_progress，修复归入 fix-206 / fix-207，ai-007 待真实模型复测。"
     },
     {
       "id": "ai-006",
@@ -1302,7 +1302,7 @@
       "area": "ai",
       "title": "AI 计划的说明要和实际动作一致；不改用户没要求的地方",
       "user_visible_behavior": "计划的说明里写清这一批改了哪几篇、哪几篇留到下一批；AI 不再顺手往别的笔记里加原文没有的句子。",
-      "status": "passing",
+      "status": "in_progress",
       "verification": [
         "单测 / 接口测试覆盖",
         "E2E",
@@ -1314,7 +1314,161 @@
         "LANG=C.UTF-8 ./init.sh 全绿：697 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
         "GitHub Actions run 46375813903（提交 34cb047）Ubuntu + Windows 全绿：两边日志都有 697 条测试全过和 E2E「AI 计划修复（ai-004 / ai-006）」一步、共 42 步；已并入 main"
       ],
-      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 节问题 3、5.3 节问题 1 和建议 5。主要靠提示词；另考虑在计划卡片上列出「这批动到的笔记」，方便对照说明。（用户 2026-11-30 批准四个一起修）"
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 节问题 3、5.3 节问题 1 和建议 5。主要靠提示词；另考虑在计划卡片上列出「这批动到的笔记」，方便对照说明。（用户 2026-11-30 批准四个一起修） 2026-12-28 审查（docs/审查报告-2026-12-28.md）结论：G10：只靠提示词，效果需真实模型复测，evidence 自己也写了待复测；状态从 passing 改回 in_progress，修复归入 fix-206 / fix-207，ai-007 待真实模型复测。"
+    },
+    {
+      "id": "fix-201",
+      "priority": 6.01,
+      "area": "fix",
+      "title": "【严重】AI 计划的状态与执行可靠：已执行的计划不被冲回待审批；同一计划不能执行两次；撤销 / 执行部分失败如实标记",
+      "user_visible_behavior": "AI 还在回答时执行上一张卡片，回答结束后那张仍是「已执行」；连点两次执行只会执行一次；撤销有跳过时能重试，执行有冲突跳过时卡片和接口都明确标出。",
+      "status": "in_progress",
+      "verification": [
+        "单测 / 接口测试覆盖复现场景",
+        "E2E 覆盖界面部分",
+        "./init.sh 全绿 + CI 两平台全绿"
+      ],
+      "evidence": [
+        "2026-12-28 server/agent.ts 回合交计划时现读计划列表再追加（S1）；api.ts 执行路由先 await readJson 再同步「查状态 → executePlan → patchChat」（S2），全部失败时计划保持 pending 并回 ok:false / partial / counts（G5、AG-4）；撤销有跳过时保持 executed；agent-exec.ts 同一批已有成功记录时抛 AlreadyExecutedError、一条没成不留批次、撤销后只留下没还原的条目（重试不重复还原）",
+        "测试：plan-safety.test.ts 4 条（S1 回合中执行上一张卡片后仍为 executed 且结果在；S2 第二次执行被拒且仍能撤销；G5 全冲突不留批次、部分撤销只留剩余；接口并发两次执行只有一次 200、全冲突回 ok:false 并保持 pending、有跳过的撤销保持 executed）",
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md S1（server/agent.ts 回合结束用旧 chat.plans 写回）、S2（server/api.ts 执行路由先查状态再 await readJson，并发可重复执行，第二次覆盖撤销快照）、G5（撤销有跳过也标 undone、全失败也标 executed）、L12 / docs/测试报告-2026-12-28-会话测试.md 4.5 AG-4（部分冲突仍 ok:true）。抽查属实。 用户 2026-12-28 批准先修这四个。"
+    },
+    {
+      "id": "fix-202",
+      "priority": 6.02,
+      "area": "fix",
+      "title": "【严重】合并展开出的几条动作要么一起执行、要么一起跳过",
+      "user_visible_behavior": "计划卡片里合并展开的「新建 / 来源进回收站 / 改双链」作为一组勾选，不能只跳过新建而照样删掉来源。",
+      "status": "in_progress",
+      "verification": [
+        "单测 / 接口测试覆盖复现场景",
+        "E2E 覆盖界面部分",
+        "./init.sh 全绿 + CI 两平台全绿"
+      ],
+      "evidence": [
+        "2026-12-28 expandMerge 给展开的动作打同一个 bundle，coalesce 保留；agent-exec expandSkip 跳过任意一条就整组跳过；前端 toggleSkipped 整组切换，卡片每行标明「属于同一次合并」",
+        "测试：plan-safety.test.ts 1 条（只跳过新建 → 整组跳过、来源不删、双链不改）、plan-view.test.ts 1 条；E2E 合并那一步加检查（取消新建整组取消、执行按钮不可点、勾回整组勾回）",
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md S3（PlanCard 可单独跳过 merge 的 create，来源照删、双链指向不存在的笔记）。 用户 2026-12-28 批准先修这四个。"
+    },
+    {
+      "id": "fix-203",
+      "priority": 6.03,
+      "area": "fix",
+      "title": "【严重】长笔记被截断时，不允许按截断内容整篇改写或合并",
+      "user_visible_behavior": "AI 读到的笔记被截断（超过 4 万字）时，它提的整篇改写 / 合并在计划阶段被拒并说明原因，只能用局部修改。",
+      "status": "in_progress",
+      "verification": [
+        "单测 / 接口测试覆盖复现场景",
+        "E2E 覆盖界面部分",
+        "./init.sh 全绿 + CI 两平台全绿"
+      ],
+      "evidence": [
+        "2026-12-28 agent-plan.ts 导出 MAX_NOTE_BODY（4 万字，agent-tools 共用），超过的笔记 rewrite / 作为 merge 来源被拒并说明只能 edit；read_note 截断提示同步写明",
+        "测试：plan-safety.test.ts 2 条",
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md S4（read_note 超 4 万字截断，rewrite / merge 不拦）。 用户 2026-12-28 批准先修这四个。"
+    },
+    {
+      "id": "fix-204",
+      "priority": 6.04,
+      "area": "fix",
+      "title": "撤销「移入回收站」走 store.ts 原子写，并清掉回收站里那份",
+      "user_visible_behavior": "撤销删除后笔记回到原处，回收站里不再多一份；写回不会写到一半。",
+      "status": "in_progress",
+      "verification": [
+        "单测 / 接口测试覆盖复现场景",
+        "E2E 覆盖界面部分",
+        "./init.sh 全绿 + CI 两平台全绿"
+      ],
+      "evidence": [
+        "2026-12-28 agent-exec 执行 trash 时记下回收站条目名，撤销用 store.restore 原样搬回（回收站不留副本），条目已被清掉时退回快照；撤销修改用新增的 store.writeRawAtomic（越界校验 + 原子写）",
+        "测试：plan-safety.test.ts 2 条（撤销 trash 与 edit 逐字还原、回收站清零、无临时文件；回收站已清空时用快照写回）",
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md G4（agent-exec.ts 撤销 trash 直接 fs.writeFileSync，违反硬性约束 2）。 用户 2026-12-28 批准先修这四个。"
+    },
+    {
+      "id": "fix-205",
+      "priority": 6.05,
+      "area": "fix",
+      "title": "AI 读文件工具能读笔记库，同时挡住数据目录里的 config / 会话 / 历史和钥匙目录",
+      "user_visible_behavior": "AI 对话里 read_file / read_dir 能读笔记库里的文件和附件；data 下的 config.json、chats、.history 以及 %APPDATA%\\StudyNotes 仍然读不到。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "docs/审查报告-2026-12-28.md G2（dataDir 整体拒读把 data/notes 也挡了，生产布局下 read_file / read_dir 读笔记永远失败）、G12（钥匙目录没挡）、L6（过时注释）。抽查属实。"
+    },
+    {
+      "id": "fix-206",
+      "priority": 6.06,
+      "area": "fix",
+      "title": "计划卡片看得清：显示笔记标题、逐行差异、改动前不渲染文件头；只改标题标签的改写不被丢",
+      "user_visible_behavior": "卡片每行显示笔记标题；展开看到逐行差异；只改标题 / 标签的整篇改写也会生效。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "docs/审查报告-2026-12-28.md G1（ai-004 标称卡片显示标题，plan-view.ts opLabel 仍显示路径——抽查属实）、G9（无差异视图、改动前把文件头当正文）、G3（rewrite 正文不变只改标题标签被静默丢）。"
+    },
+    {
+      "id": "fix-207",
+      "priority": 6.07,
+      "area": "fix",
+      "title": "自由规整：识别输出被截断；标题清洗补全（「一、背景」「**背景**」「背景 说明」）；去掉残留围栏；核对按词边界",
+      "user_visible_behavior": "自由规整被截断时提示而不是把半截当整篇；更多写法的小节标题能改回模板名；核对不会因为 1200 里含 12 就漏报。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "docs/审查报告-2026-12-28.md G6、G7、L2、L3、L4。"
+    },
+    {
+      "id": "fix-208",
+      "priority": 6.08,
+      "area": "fix",
+      "title": "拖入导入：前端预览和服务端对文件头的判断一致（Obsidian 顶格列表写法）",
+      "user_visible_behavior": "导入 Obsidian 写的 .md（tags: 下面是顶格 - a）时，确认框预填的标题是文件自带的标题。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "docs/审查报告-2026-12-28.md G8（v5.ts 复现）。"
+    },
+    {
+      "id": "fix-209",
+      "priority": 6.09,
+      "area": "fix",
+      "title": "配置文件损坏时不悄悄覆盖：config.json 先备份并提示；templates.json 坏时新建笔记退回不用模板",
+      "user_visible_behavior": "config.json 损坏时设置页和启动日志明确提示、保存前自动备份原文件，其他设置不会悄悄丢；templates.json 损坏时照样能新建笔记，并提示模板文件坏了。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "docs/测试报告-2026-12-28-会话测试.md 4.2 CFG-1（坏 config.json 被当空配置，下次保存整份覆盖）、4.4 P-2（坏 templates.json 时不带模板的新建 500）。"
+    },
+    {
+      "id": "fix-210",
+      "priority": 6.1,
+      "area": "fix",
+      "title": "小问题一批：快速捕获 Esc、回收站非法名 400、错误提示去技术前缀、标题框偏窄、计划工具过时说明、配方自相矛盾、清空 Key、规整结果误关、帮助面板 aria 等",
+      "user_visible_behavior": "这些小毛病都修掉。",
+      "status": "not_started",
+      "verification": [
+        "待用户批准"
+      ],
+      "evidence": [],
+      "notes": "docs/测试报告-2026-12-28-会话测试.md 4.3 Q-3、4.5（T-1、G-4、标题框）；docs/审查报告-2026-12-28.md G11、L1、L5、L7、L8、L9、L10、L11、L13。"
     },
     {
       "id": "data-002",

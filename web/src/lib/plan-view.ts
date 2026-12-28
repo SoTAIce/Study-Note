@@ -9,7 +9,22 @@ export type PlanOpView = {
   del?: number;
   /** 服务端给的一句话说明（ai-001：改了几处、标签 / 标题 / 分组怎么变） */
   detail?: string;
+  /** 合并展开出来的一组动作共用一个 bundle：只能一起勾选 / 取消（fix-202） */
+  bundle?: string;
 };
+
+/** 勾选 / 取消某一行：同一 bundle 的几行跟着一起变（fix-202：不能只跳过合并的「新建」而照样删掉来源） */
+export function toggleSkipped(ops: PlanOpView[], skipped: Set<number>, index: number): Set<number> {
+  const target = ops.find((op) => op.index === index);
+  const group = target?.bundle ? ops.filter((op) => op.bundle === target.bundle).map((op) => op.index) : [index];
+  const next = new Set(skipped);
+  const skipping = !skipped.has(index);
+  for (const item of group) {
+    if (skipping) next.add(item);
+    else next.delete(item);
+  }
+  return next;
+}
 
 export type PlanSummary = {
   creates: number;

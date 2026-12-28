@@ -2343,6 +2343,16 @@ try {
       expect(details.includes("合并 2 篇：《合并甲》《合并乙》") && details.includes("双链改指向《合并后的 context》：2 处"), details);
       await page.screenshot({ path: path.join(artifacts, "35-ai-merge-plan.png") });
 
+      // fix-202：合并展开的几行只能一起取消 / 勾回
+      const picks = card.locator(".plan-op__pick input");
+      const total = await picks.count();
+      expect((await card.locator(".plan-op__bundle").count()) === total, "合并展开的每一行都标明属于同一次合并");
+      await card.locator(".plan-op--create .plan-op__pick input").uncheck();
+      for (let i = 0; i < total; i += 1) expect(!(await picks.nth(i).isChecked()), "取消「新建」后整组都取消");
+      expect(await card.getByRole("button", { name: "执行这批改动" }).isDisabled(), "整组取消后没有可执行的");
+      await picks.nth(1).check();
+      for (let i = 0; i < total; i += 1) expect(await picks.nth(i).isChecked(), "勾回任意一行就整组勾回");
+
       await card.locator(".plan-card__danger input").check();
       await card.getByRole("button", { name: "执行这批改动" }).click();
       await card.locator(".plan-card__outcome").waitFor({ timeout: 5000 });

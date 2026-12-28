@@ -24,7 +24,7 @@ import {
   listChats,
   patchChat,
 } from "./agent-chats.ts";
-import { executePlan, undoPlan } from "./agent-exec.ts";
+import { AlreadyExecutedError, executePlan, undoPlan } from "./agent-exec.ts";
 import { runTurn, type StreamTurn } from "./agent.ts";
 import { createTools } from "./agent-tools.ts";
 import { readSection, patchSection, secretStatus } from "./config.ts";
@@ -1286,17 +1286,35 @@ export function createApi(deps: ApiDeps) {
         }
 
         if (route[1] === "plans" && route.length === 4 && route[3] === "execute" && method === "POST") {
+          // fix-201：先读完请求体，再「查状态 → 执行 → 写回状态」一气呵成（中间没有 await），
+          // 同一个计划的两次请求不会都通过检查、执行两遍
+          const payload = await readJson(req);
+          const skip = Array.isArray(payload.skip) ? payload.skip.map(Number).filter(Number.isFinite) : [];
           const found = findPlan(dataDir, route[2]);
           if (!found) throw new HttpError(404, "计划不存在");
           if (found.plan.status !== "pending") throw new HttpError(400, "这批改动已经执行或撤销过了，不能重复执行");
-          const payload = await readJson(req);
-          const skip = Array.isArray(payload.skip) ? payload.skip.map(Number).filter(Number.isFinite) : [];
-          const { results } = executePlan({ store, indexer, dataDir }, found.plan, { skip });
-          const plans = found.chat.plans.map((entry) =>
-            entry.id === found.plan.id ? { ...entry, status: "executed" as const, results } : entry,
-          );
+          let results;
+          try {
+            ({ results } = executePlan({ store, indexer, dataDir }, found.plan, { skip }));
+          } catch (err) {
+            if (err instanceof AlreadyExecutedError) throw new HttpError(400, err.message);
+            throw err;
+          }
+          const ok = results.filter((item) => item.status === "ok").length;
+          // 一条都没成功：保持待审批，处理完冲突可以再执行；有成功的才算执行过
+          const status = ok > 0 ? ("executed" as const) : ("pending" as const);
+          const plans = found.chat.plans.map((entry) => (entry.id === found.plan.id ? { ...entry, status, results } : entry));
           patchChat(dataDir, found.chat.id, { plans }, { now: deps.now });
-          sendJson(res, 200, { ok: true, results });
+          sendJson(res, 200, {
+            ok: ok === results.length,
+            partial: ok > 0 && ok < results.length,
+            counts: {
+              ok,
+              conflict: results.filter((item) => item.status === "conflict").length,
+              error: results.filter((item) => item.status === "error").length,
+            },
+            results,
+          });
           return true;
         }
 
@@ -1305,11 +1323,11 @@ export function createApi(deps: ApiDeps) {
           if (!found) throw new HttpError(404, "计划不存在");
           if (found.plan.status !== "executed") throw new HttpError(400, "只有执行过的计划才能撤销");
           const outcome = undoPlan({ store, indexer, dataDir }, found.plan);
-          const plans = found.chat.plans.map((entry) =>
-            entry.id === found.plan.id ? { ...entry, status: "undone" as const } : entry,
-          );
+          // fix-201：有跳过的就保持「已执行」，之后还能再点撤销重试剩下的；全部还原才算撤销完
+          const status = outcome.skipped.length === 0 ? ("undone" as const) : ("executed" as const);
+          const plans = found.chat.plans.map((entry) => (entry.id === found.plan.id ? { ...entry, status } : entry));
           patchChat(dataDir, found.chat.id, { plans }, { now: deps.now });
-          sendJson(res, 200, { ok: true, ...outcome });
+          sendJson(res, 200, { ok: outcome.skipped.length === 0, ...outcome });
           return true;
         }
 

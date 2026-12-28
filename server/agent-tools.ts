@@ -6,6 +6,7 @@ import { search } from "./search.ts";
 import type { ToolSpec } from "./providers/types.ts";
 import { groupFilterSql } from "./groups.ts";
 import { findSimilar, linksOf, listGroups, listTags } from "./library.ts";
+import { MAX_NOTE_BODY as PLAN_MAX_NOTE_BODY } from "./agent-plan.ts";
 
 /** 工具层错误：带上 code，便于测试与上层区分"模型参数错"和"库坏了"。 */
 export class ToolError extends Error {
@@ -18,7 +19,8 @@ export class ToolError extends Error {
   }
 }
 
-const MAX_NOTE_BODY = 40_000;
+// 和 agent-plan.ts 共用：超过的笔记 AI 看到的是截断的，计划阶段不许整篇改写 / 合并（fix-203）
+const MAX_NOTE_BODY = PLAN_MAX_NOTE_BODY;
 /** read_notes 一次最多几篇、总共最多多少字（ai-002） */
 const MAX_BATCH_READ = 10;
 const MAX_BATCH_CHARS = 60_000;
@@ -375,7 +377,7 @@ export function createTools(deps: {
     let body = parsed.body ?? "";
     let truncated = false;
     if (body.length > MAX_NOTE_BODY) {
-      body = `${body.slice(0, MAX_NOTE_BODY)}\n\n〔已截断：原文 ${parsed.body!.length} 字，只给了前 ${MAX_NOTE_BODY} 字〕`;
+      body = `${body.slice(0, MAX_NOTE_BODY)}\n\n〔已截断：原文 ${parsed.body!.length} 字，只给了前 ${MAX_NOTE_BODY} 字。这篇不能整篇改写或拿去合并，只能用 edit 局部修改〕`;
       truncated = true;
     }
     // 标题、标签在文件头里（parsed.meta）。以前读的是 parsed.title / parsed.tags（不存在），AI 看到的标题是文件名、标签永远为空（ai-002 修）

@@ -57,7 +57,15 @@ export type NormalizedOp = {
   meta?: { title?: string; tags?: string[] };
   /** 给人看的一句话：改了几处、标签从什么变成什么、移到哪个分组 */
   detail?: string;
+  /** 合并展开出来的一组动作共用一个 bundle：要么一起执行、要么一起跳过（fix-202） */
+  bundle?: string;
 };
+
+/**
+ * AI 读笔记时正文最多给这么多字（read_note / read_notes 截断）。
+ * 超过的笔记 AI 看到的是截断的，不能让它整篇改写或拿去合并（fix-203），只能局部修改。
+ */
+export const MAX_NOTE_BODY = 40_000;
 
 export type NormalizedPlan = { id: string; summary: string; ops: NormalizedOp[]; createdAt: string };
 
@@ -411,6 +419,12 @@ export function normalizePlan(
     }
 
     // rewrite
+    if (current.body.length > MAX_NOTE_BODY) {
+      throw new PlanError(
+        "BAD_OP",
+        `${relRaw} 有 ${current.body.length} 字，超过 ${MAX_NOTE_BODY} 字，你读到的是截断的，不能整篇改写（会丢掉后面的内容）；请用 edit 只改要改的地方`,
+      );
+    }
     const rewriteMeta = metaChange(op, current);
     const body = typeof op.body === "string" ? op.body : "";
     if (!body.trim()) throw new PlanError("BAD_OP", `rewrite 的正文为空：${relRaw}`);
@@ -468,6 +482,8 @@ export function normalizePlan(
  * 标签缺省取来源的并集，分组缺省取第一篇来源的分组。
  * ai-006：path 可以是来源里的某一篇——那篇就地换成合并后的内容（改写，标题 / 标签 / 分组跟着换），其余来源进回收站。
  */
+let mergeSeq = 0;
+
 function expandMerge(
   op: Record<string, unknown>,
   deps: { store: NoteStore; notesRoot: string; db?: DatabaseSync; read: (rel: string) => NoteState },
@@ -485,8 +501,15 @@ function expandMerge(
   const sources = unique.map((rel) => {
     if (!isSafeNotePath(rel)) throw new PlanError("BAD_PATH", `路径不合法：${rel}`);
     const current = deps.read(rel);
+    if (current.body.length > MAX_NOTE_BODY) {
+      throw new PlanError(
+        "BAD_OP",
+        `${rel} 有 ${current.body.length} 字，超过 ${MAX_NOTE_BODY} 字，你读到的是截断的，不能拿去合并（会丢掉后面的内容）；可以用 edit 把另一篇的内容补进它`,
+      );
+    }
     return { rel, current, title: current.title || path.posix.basename(rel, ".md") };
   });
+  const bundle = `merge-${++mergeSeq}`;
 
   const target = typeof op.path === "string" && op.path.trim() ? normalizeRelPath(op.path.trim()) : `${localDate(now())}-${slug(title)}.md`;
   if (!isSafeNotePath(target)) throw new PlanError("BAD_PATH", `路径不合法：${target}`);
@@ -588,7 +611,7 @@ function expandMerge(
       }
     }
   }
-  return out;
+  return out.map((item) => ({ ...item, bundle }));
 }
 
 const KIND_RANK: Record<OpKind, number> = { rewrite: 5, edit: 4, append: 3, set_meta: 2, move: 1, create: 0, trash: 0 };
@@ -645,6 +668,8 @@ function coalesce(ops: NormalizedOp[], working: Map<string, NoteState>, original
       ...(groupOnly ? { groupOnly: true } : {}),
       ...(Object.keys(meta).length ? { meta } : {}),
       ...(detail ? { detail: `${detail}（同一篇的 ${list.length} 条改动已合成一条）` } : {}),
+      // 合成后的这一条只要有一部分来自合并，就跟着那次合并一起勾选（fix-202）
+      ...(list.find((item) => item.bundle) ? { bundle: list.find((item) => item.bundle)!.bundle } : {}),
     });
   }
   return out;
