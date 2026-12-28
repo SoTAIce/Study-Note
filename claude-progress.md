@@ -434,3 +434,5 @@
 - 按用户要求派出：①独立云端测试会话（session_01YKb66g8K9oZSgPWmGLoDih），只测试写报告，推到 claude/test-report-3；②审查子 agent 读代码找「标成完成但做得不好」的地方。
 - 审查报告存进 docs/审查报告-2026-12-28.md（复现脚本在 docs/review-repro-2026-12-28/）：29 条（严重 4、一般 12、轻微 13）。抽查属实：S1 回合结束用旧的 chat.plans 写回、会把已执行的计划冲回 pending（server/agent.ts）；S2 执行路由先查状态再读请求体，并发可重复执行、撤销快照被覆盖；G1 计划卡片 opLabel 仍显示路径（ai-004 只改了服务端）；G2 dataDir 整体拒读把笔记库也挡了，read_file / read_dir 读不了笔记。
 - 等测试报告到了合并去重，登记进 feature_list，再请用户决定修哪些。ai-004 / ai-005 / ai-007 的完成状态需按审查结论重新核实（G1、G10）。
+- 测试会话完成（提交 2dc761d，已合进开发分支）：docs/测试报告-2026-12-28-会话测试.md，基线全绿，61 项实测 56 过 / 2 部分 / 3 失败，无严重级；主要：超过 2000 篇列表停住（perf-004）、坏 config.json 被整份覆盖、快速捕获 Esc。
+- 两份报告合并去重后登记 fix-201～fix-210（not_started，等批准），perf-004 优先级提前；ai-004 / ai-005 / ai-007 按审查结论从 passing 改回 in_progress（G1、G10）。
