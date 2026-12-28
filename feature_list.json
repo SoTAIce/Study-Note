@@ -1525,12 +1525,35 @@
       ],
       "id": "fix-211",
       "title": "审查报告里标「可疑」的三条：对话上下文预算、阅读位置淘汰顺序、合并不改别名双链",
-      "status": "not_started",
+      "status": "in_progress",
       "priority": 6.11,
       "description": "L8：上下文压缩不计入 assistant 工具调用参数，被拒的大计划一直留在上下文里，聊天历史也不封顶（server/agent.ts）。L9：阅读位置表用对象存，全数字的 id 是整数键会排在最前、先被淘汰（web/src/lib/reading.ts rememberPosition）。L13：merge 只改 [[标题]]，不改通过 aliases 指过去的双链（server/agent-plan.ts）。三条都要先复现确认。",
       "user_visible_behavior": "长对话不会因为被拒的大计划越来越慢 / 超上下文；读到的位置不会因为笔记 id 是纯数字被提前忘掉；合并笔记后用别名写的双链也指向新笔记。",
+      "evidence": [
+        "2026-12-28 L8 复现：5 轮被拒的大计划（每轮参数 20 万字、结果一句话）+ 300 条聊天，compactRounds 后原样 130 万字发给模型。修：compactRounds 把工具调用参数算进一轮的字数；新 compactContext 在其后按 KEEP_HISTORY_CHARS（16 万字）从最早的整段对话省略，只在用户消息处切，最后一条用户消息起全留，runTurn 改用它。同样数据降到 16 万字",
+        "L9 复现：全数字 id 的笔记刚读完就被淘汰（JS 对象整数键排最前）。修：web/src/lib/reading.ts 位置表改成有序数组 [id, 比例]，加 positionOf；旧的对象格式照样能读；ReadingPane 改用 positionOf",
+        "L13 复核：应用只按标题解析双链（indexer.ts 用 target_title = 笔记标题补 target_id），aliases 从不识别，[[别名]] 合并前后都是缺失链接，合并没有让原本能用的链接失效，不算本条的 bug；支持 Obsidian 别名属于新功能，登记为 link-003（等用户决定）",
+        "测试：review-fixes.test.ts L8 两条（参数计入字数且 tool 配对不断；历史封顶在用户消息处切、最新一问保留、没超原样返回）；reading.test.ts 位置表改成数组的断言 + 全数字 id 淘汰顺序（这是本条的格式改动，不是放宽）",
+        "顺带的支撑修复：E2E 拖入导入那步，导入的笔记一直开着，图片 404 可能在中途过滤之后才到（本次 init.sh 第一次跑撞到一次）；步骤结尾再过滤一次，只放过这一种 404",
+        "LANG=C.UTF-8 ./init.sh 全绿：726 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+      ],
+      "notes": "来自 docs/审查报告-2026-12-28.md L8、L9、L13（可疑，需要先验证）。从 fix-210 拆出。 用户 2026-12-28 选择先做 fix-211。"
+    },
+    {
+      "id": "link-003",
+      "area": "fix",
+      "title": "双链认 Obsidian 的 aliases（别名）",
+      "status": "not_started",
+      "priority": 7.5,
+      "description": "文件头 aliases 里的名字也能被 [[别名]] 解析到这篇（索引、反向链接、补全、合并时改链）。目前应用只按标题解析，aliases 只是原样保留。",
+      "user_visible_behavior": "从 Obsidian 搬来的笔记里用别名写的双链能点通，合并笔记时也会跟着改。",
+      "verification": [
+        "单测 / 接口测试覆盖",
+        "界面部分进 E2E",
+        "./init.sh 全绿 + CI 两平台全绿"
+      ],
       "evidence": [],
-      "notes": "来自 docs/审查报告-2026-12-28.md L8、L9、L13（可疑，需要先验证）。从 fix-210 拆出。"
+      "notes": "fix-211 复核审查 L13 时发现。等用户决定要不要做。"
     }
   ]
 }

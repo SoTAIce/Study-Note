@@ -30,4 +30,4 @@ React 19 + Vite，无状态管理库。入口 `src/main.tsx` → `src/App.tsx`�
 - `lib/md-import.ts` 判断文件头的规则和服务端 `parse.ts` 逐条一致（Obsidian 顶格的 `- a` 列表）（fix-208）。
 - `SecretNotice` 在 config.json 损坏 / 有损坏备份时提示；App 读不到模板时弹一条提示（fix-209）。
 - fix-210：`CaptureModal` 焦点不在输入框时 Esc 也能关；`api.errorMessage` 去掉「参数错误：」前缀；`ProviderSettings` 有「清除 Key」，清空「单次最多输出」= 回默认；`HelpPanel` 页签带 `aria-controls` / `tabpanel`；`ArrangeDialog` 已有结果时点遮罩先确认；编辑页标题区工具栏可以换行，右栏开着时标题不被挤窄；右栏整理配方先确认存盘成功再去对话页。
-
+- fix-211：`lib/reading.ts` 阅读位置表改成有序数组 `[id, 比例]`（`positionOf` 取值），全数字的笔记 id 不再被当成最早读的淘汰；localStorage 里旧的对象格式照样能读。

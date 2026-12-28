@@ -4,6 +4,7 @@ import {
   activeOutlineIndex,
   buildOutline,
   parsePositions,
+  positionOf,
   readingLayout,
   rememberPosition,
   scrollRatio,
@@ -129,7 +130,7 @@ export default function ReadingPane(props: Props) {
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (scroller) {
-      const ratio = parsePositions(load(POSITIONS_KEY))[noteId] ?? 0;
+      const ratio = positionOf(parsePositions(load(POSITIONS_KEY)), noteId) ?? 0;
       scroller.scrollTop = ratio * Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       ratioRef.current = ratio;
     }

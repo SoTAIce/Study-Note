@@ -162,3 +162,37 @@ describe("fix-210：服务商设置", () => {
     }
   });
 });
+
+describe("fix-211：对话上下文封顶（审查 L8）", () => {
+  test("被拒的大计划：工具调用参数也算字数，早的那轮被省略成一行", async () => {
+    const { compactRounds } = await import("../agent.ts");
+    const big = "字".repeat(80_000);
+    const msgs: any[] = [{ role: "user", content: "整理" }];
+    for (let i = 0; i < 3; i += 1) {
+      msgs.push({ role: "assistant", content: "", toolCalls: [{ id: `c${i}`, name: "propose_plan", args: { ops: [{ op: "rewrite", body: big }] } }] });
+      msgs.push({ role: "tool", toolCallId: `c${i}`, content: "计划被拒：BAD_OP" });
+    }
+    const out = compactRounds(msgs, 60_000);
+    const kept = out.filter((m: any) => m.role === "assistant" && m.toolCalls);
+    assert.equal(kept.length, 1, "只留最新一轮");
+    assert.equal(out.filter((m: any) => m.role === "system" && /已省略更早的一轮/.test(m.content)).length, 2);
+    // tool_call / tool_result 仍然配对
+    for (let i = 0; i < out.length; i += 1) if ((out[i] as any).role === "tool") assert.ok((out[i - 1] as any).toolCalls, "tool 消息前面必须是它的调用");
+  });
+
+  test("聊天历史封顶：超出时从最早的整段对话省略，只在用户消息处切，最新一问起全留", async () => {
+    const { compactContext } = await import("../agent.ts");
+    const msgs: any[] = [];
+    for (let i = 0; i < 200; i += 1) msgs.push({ role: i % 2 ? "assistant" : "user", content: `${i} ` + "聊".repeat(999) });
+    msgs.push({ role: "user", content: "最新的问题" });
+    const out = compactContext(msgs, 50_000);
+    const size = out.reduce((sum: number, m: any) => sum + m.content.length, 0);
+    assert.ok(size <= 50_000 + 200, `总字数 ${size}`);
+    assert.equal(out[0].role, "system");
+    assert.match(out[0].content, /已省略更早的 \d+ 条消息/);
+    assert.equal(out[1].role, "user", "省略后从一条用户消息开始");
+    assert.equal(out.at(-1)?.content, "最新的问题");
+    // 没超就原样返回
+    assert.deepEqual(compactContext(msgs.slice(-5), 50_000), msgs.slice(-5));
+  });
+});

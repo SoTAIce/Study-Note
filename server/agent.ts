@@ -30,6 +30,8 @@ export const MAX_TOOL_ROUNDS = 30;
  * 以前按轮数只留最近 4 轮，整理多篇时前面读过的笔记会被忘掉。中文大约 1～1.5 字一个 token，6 万字给常见的 64K / 128K 上下文留足余量。
  */
 export const KEEP_TOOL_CHARS = 60_000;
+/** 整段对话发给模型的字数上限（fix-211）：超出就从最早的整段对话开始省略，最新一条用户消息之后的全留 */
+export const KEEP_HISTORY_CHARS = 160_000;
 /** 回复被输出上限截断后，最多让模型重来几次 */
 const MAX_TRUNCATIONS = 2;
 const MAX_TOOL_RESULT = 200_000;
@@ -106,7 +108,7 @@ export async function runTurn(deps: RunTurnDeps, onEvent: (event: AgentEvent) =>
 
     const request: StreamRequest = {
       system: AGENT_SYSTEM_PROMPT,
-      messages: compactRounds(messages),
+      messages: compactContext(messages),
       tools: [...deps.tools.specs, PROPOSE_PLAN_SPEC],
     };
 
@@ -286,7 +288,8 @@ export function compactRounds(messages: Msg[], budget: number = KEEP_TOOL_CHARS)
     const msg = messages[i];
     if (msg.role !== "assistant" || !msg.toolCalls || msg.toolCalls.length === 0) continue;
     let end = i + 1;
-    let size = 0;
+    // fix-211：工具调用的参数也算字数（被拒的大计划参数很长、结果只有一句，以前会一直留着）
+    let size = msg.toolCalls.reduce((sum, call) => sum + JSON.stringify(call.args ?? "").length, 0);
     while (end < messages.length && messages[end].role === "tool") {
       size += (messages[end] as { content: string }).content.length;
       end += 1;
@@ -315,3 +318,55 @@ export function compactRounds(messages: Msg[], budget: number = KEEP_TOOL_CHARS)
   for (; cursor < messages.length; cursor += 1) out.push(messages[cursor]);
   return out;
 }
+
+function msgSize(msg: Msg): number {
+  const content = (msg as { content?: unknown }).content;
+  const text = typeof content === "string" ? content.length : JSON.stringify(content ?? "").length;
+  const calls = msg.role === "assistant" && msg.toolCalls ? JSON.stringify(msg.toolCalls).length : 0;
+  return text + calls;
+}
+
+/**
+ * 整段对话的字数封顶（fix-211，审查 L8）：先按 compactRounds 省略早的工具往返，还超过 budget 就从最早的消息开始省略，
+ * 只在用户消息处切（不会切断 tool_call / tool_result 配对），最后一条用户消息起的这一轮无论多长都留。
+ */
+export function compactContext(messages: Msg[], budget: number = KEEP_HISTORY_CHARS, toolBudget: number = KEEP_TOOL_CHARS): Msg[] {
+  const compacted = compactRounds(messages, toolBudget);
+  const total = compacted.reduce((sum, msg) => sum + msgSize(msg), 0);
+  if (total <= budget) return compacted;
+  let lastUser = -1;
+  for (let i = compacted.length - 1; i >= 0; i -= 1) {
+    if (compacted[i].role === "user") {
+      lastUser = i;
+      break;
+    }
+  }
+  if (lastUser <= 0) return compacted;
+  // 从最后一条用户消息往前，在用户消息处找最早还放得下的切点
+  let used = compacted.slice(lastUser).reduce((sum, msg) => sum + msgSize(msg), 0);
+  let cut = lastUser;
+  let running = used;
+  for (let i = lastUser - 1; i >= 0; i -= 1) {
+    running += msgSize(compacted[i]);
+    if (running > budget) break;
+    if (compacted[i].role === "user") {
+      cut = i;
+      used = running;
+    }
+  }
+  // 开头的 system 消息（如果有）保留
+  const head: Msg[] = [];
+  let start = 0;
+  while (start < cut && compacted[start].role === "system" && !String((compacted[start] as { content: string }).content).startsWith("〔")) {
+    head.push(compacted[start]);
+    start += 1;
+  }
+  const omitted = cut - start;
+  if (omitted <= 0) return compacted;
+  return [
+    ...head,
+    { role: "system", content: `〔对话太长，已省略更早的 ${omitted} 条消息；需要的话请用户重新说明或重新读笔记〕` },
+    ...compacted.slice(cut),
+  ];
+}
+
