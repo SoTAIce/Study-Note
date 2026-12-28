@@ -438,3 +438,4 @@
 - 两份报告合并去重后登记 fix-201～fix-210（not_started，等批准），perf-004 优先级提前；ai-004 / ai-005 / ai-007 按审查结论从 passing 改回 in_progress（G1、G10）。
 - 用户批准先修四个严重的（fix-201～fix-204）。完成：回合写回计划现读现写（S1）；执行路由同步化、同批重复执行被拒、全失败保持待审批、撤销可重试（S2、G5）；合并展开整组勾选（S3）；超过 4 万字的笔记不许整篇改写 / 合并（S4）；撤销删除用 store.restore、撤销修改用 store.writeRawAtomic（G4）。
 - 验证：`./init.sh` 全绿（707 + 四个基准 + E2E 42 步），另连跑 2 轮 E2E 全过。CI run 52233767825（7e93931）两平台全绿，已并入 main。注意：PR #1（data-002）也改了 server/agent-exec.ts，合并时可能有冲突。
+- 用户让解决 PR #1 冲突：动手前发现 PR 分支已由用户的另一个会话合入 main 并解决冲突（9a5a174），GitHub 显示 mergeable / clean。核对：agent-exec.ts 里 fix-201～fix-204 的改动都在（AlreadyExecutedError、expandSkip、trashName + store.restore、writeRawAtomic、只留未还原条目），writeMeta 改用 data-002 的 writeFileAtomic，无冲突标记，feature_list.json 合法；在该分支本地跑 ./init.sh 全绿（719 个测试 + 四个基准 + E2E 42 步），CI 两次运行均 success。未往 PR 分支推任何东西；合并由用户在 GitHub 上决定。
