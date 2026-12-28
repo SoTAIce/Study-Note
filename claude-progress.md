@@ -427,3 +427,10 @@
 - CI：run 46375813903（34cb047）Ubuntu + Windows 全绿；34cb047 已并入 main。
 - 用户：删掉 Gemini 推到 main 的 docs/新功能使用文档.md（和内置使用手册重复），并删掉 test-report 分支。分支内容（测试报告与截图）此前已合进开发分支和 main，删分支不丢内容；报告文件 docs/测试报告-2026-11-29-ai-organize.md 保留（功能清单的证据引用它）。
 - 用户已在 GitHub 上删掉 test-report 分支（本会话推送权限只到开发分支，删不了）。删使用文档的提交 c145814：CI run 46403658102 Ubuntu + Windows 全绿，已并入 main。
+
+### 会话 044 · 2026-12-28 · 派测试会话 + 审查子 agent
+
+- 新容器（只有推上 GitHub 的还在）。发现用户另一个 Claude 会话做了 data-002（数据可靠性），在分支 claude/data-safety-fixes、PR #1 等用户决定，本会话未动。
+- 按用户要求派出：①独立云端测试会话（session_01YKb66g8K9oZSgPWmGLoDih），只测试写报告，推到 claude/test-report-3；②审查子 agent 读代码找「标成完成但做得不好」的地方。
+- 审查报告存进 docs/审查报告-2026-12-28.md（复现脚本在 docs/review-repro-2026-12-28/）：29 条（严重 4、一般 12、轻微 13）。抽查属实：S1 回合结束用旧的 chat.plans 写回、会把已执行的计划冲回 pending（server/agent.ts）；S2 执行路由先查状态再读请求体，并发可重复执行、撤销快照被覆盖；G1 计划卡片 opLabel 仍显示路径（ai-004 只改了服务端）；G2 dataDir 整体拒读把笔记库也挡了，read_file / read_dir 读不了笔记。
+- 等测试报告到了合并去重，登记进 feature_list，再请用户决定修哪些。ai-004 / ai-005 / ai-007 的完成状态需按审查结论重新核实（G1、G10）。

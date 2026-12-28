@@ -1,0 +1,12 @@
+import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+const R="/home/user/Study-Note/server/";
+const { openDb } = await import(R+"db.ts"); const { NoteStore } = await import(R+"store.ts");
+const { normalizePlan } = await import(R+"agent-plan.ts");
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(),"rv-")); const notesRoot=path.join(dataDir,"notes"); fs.mkdirSync(notesRoot);
+const store = new NoteStore({ notesRoot, historyDir: path.join(dataDir,".history"), trashDir: path.join(dataDir,".trash") });
+const db = openDb(path.join(dataDir,"index.db"));
+store.createAt("a.md",{title:"A",body:"aaa\n",group:"Go"});
+const p = normalizePlan({summary:"s",ops:[{kind:"edit",path:"a.md",edits:[{find:"aaa",replace:"b"}],group:"none"}]},{store,notesRoot,db});
+console.log(p.ops[0].group, p.ops[0].detail);
+const p2 = normalizePlan({summary:"s",ops:[{kind:"create",title:"X",body:"x",group:"None"}]},{store,notesRoot,db});
+console.log(p2.ops[0].group);

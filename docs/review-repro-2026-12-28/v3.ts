@@ -1,0 +1,31 @@
+import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+const R="/home/user/Study-Note/server/";
+const { openDb } = await import(R+"db.ts");
+const { NoteStore } = await import(R+"store.ts");
+const { Indexer } = await import(R+"indexer.ts");
+const { createTools } = await import(R+"agent-tools.ts");
+const { runTurn } = await import(R+"agent.ts");
+const chats = await import(R+"agent-chats.ts");
+const { executePlan } = await import(R+"agent-exec.ts");
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(),"rv-")); const notesRoot=path.join(dataDir,"notes"); fs.mkdirSync(notesRoot);
+const store = new NoteStore({ notesRoot, historyDir: path.join(dataDir,".history"), trashDir: path.join(dataDir,".trash") });
+const db = openDb(path.join(dataDir,"index.db")); const indexer = new Indexer({db,store});
+store.createAt("a.md",{title:"A",body:"aaa\n"}); indexer.reindexAll();
+const tools = createTools({db,store,notesRoot,readRoots:[notesRoot]});
+const chat = chats.createChat(dataDir,{providerId:"p",model:"m"});
+let n=0; let midTurn: (()=>void)|null=null;
+const st = async function*(){ n++; if(n===2 && midTurn) midTurn();
+  const ops = n<=1 ? [{kind:"edit",path:"a.md",edits:[{find:"aaa",replace:"AAA"}]}] : [{kind:"create",title:"X",body:"x"}];
+  if (n===2) { yield {type:"turn",turn:{text:"",toolCalls:[{id:"r",name:"list_notes",args:{}}],finishReason:"tool"}}; return; }
+  yield {type:"turn",turn:{text:"",toolCalls:[{id:"c"+n,name:"propose_plan",args:{summary:"s"+n,ops}}],finishReason:"tool"}}; } as any;
+const rt={kind:"openai",model:"m"} as any;
+await runTurn({dataDir,chatId:chat.id,text:"t1",tools,runtime:rt,streamTurn:st},()=>{});
+const p1 = chats.getChat(dataDir,chat.id).plans[0];
+midTurn = () => { // user executes plan 1 while turn 2 is running
+  executePlan({store,indexer,dataDir},p1);
+  const c = chats.getChat(dataDir,chat.id);
+  chats.patchChat(dataDir,chat.id,{plans:c.plans.map(p=>p.id===p1.id?{...p,status:"executed"}:p)});
+  console.log("after execute, p1 status:", chats.getChat(dataDir,chat.id).plans[0].status);
+};
+await runTurn({dataDir,chatId:chat.id,text:"t2",tools,runtime:rt,streamTurn:st},()=>{});
+console.log("after turn 2 finishes, plans:", chats.getChat(dataDir,chat.id).plans.map(p=>p.summary+":"+p.status).join(", "));
