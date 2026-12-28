@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canExecute, diffLabel, opLabel, planParts, planSummary } from "./plan-view.ts";
+import { canExecute, diffLabel, opLabel, planParts, planSummary, toggleSkipped } from "./plan-view.ts";
 
 const OPS = [
   { index: 0, kind: "create" as const, path: "新建.md", title: "新建" },
@@ -53,4 +53,18 @@ test("ai-001 新动作：统计里分开列，不算进回收站、不需要删�
   assert.equal(canExecute(ops, new Set(), false), true);
   assert.deepEqual(ops.map(diffLabel), ["+2 −1", "标题 / 标签", "移动分组", "+1 −1"]);
   assert.deepEqual(planParts(OPS), ["新建 1", "改写 1", "追加 1", "移入回收站 1"]);
+});
+
+test("合并展开的一组只能一起勾选 / 取消（fix-202）；不在组里的照常单独切换", () => {
+  const ops = [
+    { index: 0, kind: "create" as const, path: "合并.md", title: "合并", bundle: "merge-1" },
+    { index: 1, kind: "trash" as const, path: "甲.md", title: "甲", bundle: "merge-1" },
+    { index: 2, kind: "trash" as const, path: "乙.md", title: "乙", bundle: "merge-1" },
+    { index: 3, kind: "edit" as const, path: "引用.md", title: "引用", bundle: "merge-1" },
+    { index: 4, kind: "set_meta" as const, path: "别的.md", title: "别的" },
+  ];
+  const skipped = toggleSkipped(ops, new Set(), 0);
+  assert.deepEqual([...skipped].sort(), [0, 1, 2, 3], "取消「新建」就整组取消");
+  assert.deepEqual([...toggleSkipped(ops, skipped, 2)].sort(), [], "勾回任意一行就整组勾回");
+  assert.deepEqual([...toggleSkipped(ops, new Set(), 4)], [4]);
 });

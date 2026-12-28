@@ -1322,12 +1322,18 @@
       "area": "fix",
       "title": "【严重】AI 计划的状态与执行可靠：已执行的计划不被冲回待审批；同一计划不能执行两次；撤销 / 执行部分失败如实标记",
       "user_visible_behavior": "AI 还在回答时执行上一张卡片，回答结束后那张仍是「已执行」；连点两次执行只会执行一次；撤销有跳过时能重试，执行有冲突跳过时卡片和接口都明确标出。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
+        "单测 / 接口测试覆盖复现场景",
+        "E2E 覆盖界面部分",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "docs/审查报告-2026-12-28.md S1（server/agent.ts 回合结束用旧 chat.plans 写回）、S2（server/api.ts 执行路由先查状态再 await readJson，并发可重复执行，第二次覆盖撤销快照）、G5（撤销有跳过也标 undone、全失败也标 executed）、L12 / docs/测试报告-2026-12-28-会话测试.md 4.5 AG-4（部分冲突仍 ok:true）。抽查属实。"
+      "evidence": [
+        "2026-12-28 server/agent.ts 回合交计划时现读计划列表再追加（S1）；api.ts 执行路由先 await readJson 再同步「查状态 → executePlan → patchChat」（S2），全部失败时计划保持 pending 并回 ok:false / partial / counts（G5、AG-4）；撤销有跳过时保持 executed；agent-exec.ts 同一批已有成功记录时抛 AlreadyExecutedError、一条没成不留批次、撤销后只留下没还原的条目（重试不重复还原）",
+        "测试：plan-safety.test.ts 4 条（S1 回合中执行上一张卡片后仍为 executed 且结果在；S2 第二次执行被拒且仍能撤销；G5 全冲突不留批次、部分撤销只留剩余；接口并发两次执行只有一次 200、全冲突回 ok:false 并保持 pending、有跳过的撤销保持 executed）",
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md S1（server/agent.ts 回合结束用旧 chat.plans 写回）、S2（server/api.ts 执行路由先查状态再 await readJson，并发可重复执行，第二次覆盖撤销快照）、G5（撤销有跳过也标 undone、全失败也标 executed）、L12 / docs/测试报告-2026-12-28-会话测试.md 4.5 AG-4（部分冲突仍 ok:true）。抽查属实。 用户 2026-12-28 批准先修这四个。"
     },
     {
       "id": "fix-202",
@@ -1335,12 +1341,18 @@
       "area": "fix",
       "title": "【严重】合并展开出的几条动作要么一起执行、要么一起跳过",
       "user_visible_behavior": "计划卡片里合并展开的「新建 / 来源进回收站 / 改双链」作为一组勾选，不能只跳过新建而照样删掉来源。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
+        "单测 / 接口测试覆盖复现场景",
+        "E2E 覆盖界面部分",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "docs/审查报告-2026-12-28.md S3（PlanCard 可单独跳过 merge 的 create，来源照删、双链指向不存在的笔记）。"
+      "evidence": [
+        "2026-12-28 expandMerge 给展开的动作打同一个 bundle，coalesce 保留；agent-exec expandSkip 跳过任意一条就整组跳过；前端 toggleSkipped 整组切换，卡片每行标明「属于同一次合并」",
+        "测试：plan-safety.test.ts 1 条（只跳过新建 → 整组跳过、来源不删、双链不改）、plan-view.test.ts 1 条；E2E 合并那一步加检查（取消新建整组取消、执行按钮不可点、勾回整组勾回）",
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md S3（PlanCard 可单独跳过 merge 的 create，来源照删、双链指向不存在的笔记）。 用户 2026-12-28 批准先修这四个。"
     },
     {
       "id": "fix-203",
@@ -1348,12 +1360,18 @@
       "area": "fix",
       "title": "【严重】长笔记被截断时，不允许按截断内容整篇改写或合并",
       "user_visible_behavior": "AI 读到的笔记被截断（超过 4 万字）时，它提的整篇改写 / 合并在计划阶段被拒并说明原因，只能用局部修改。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
+        "单测 / 接口测试覆盖复现场景",
+        "E2E 覆盖界面部分",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "docs/审查报告-2026-12-28.md S4（read_note 超 4 万字截断，rewrite / merge 不拦）。"
+      "evidence": [
+        "2026-12-28 agent-plan.ts 导出 MAX_NOTE_BODY（4 万字，agent-tools 共用），超过的笔记 rewrite / 作为 merge 来源被拒并说明只能 edit；read_note 截断提示同步写明",
+        "测试：plan-safety.test.ts 2 条",
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md S4（read_note 超 4 万字截断，rewrite / merge 不拦）。 用户 2026-12-28 批准先修这四个。"
     },
     {
       "id": "fix-204",
@@ -1361,12 +1379,18 @@
       "area": "fix",
       "title": "撤销「移入回收站」走 store.ts 原子写，并清掉回收站里那份",
       "user_visible_behavior": "撤销删除后笔记回到原处，回收站里不再多一份；写回不会写到一半。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
+        "单测 / 接口测试覆盖复现场景",
+        "E2E 覆盖界面部分",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "docs/审查报告-2026-12-28.md G4（agent-exec.ts 撤销 trash 直接 fs.writeFileSync，违反硬性约束 2）。"
+      "evidence": [
+        "2026-12-28 agent-exec 执行 trash 时记下回收站条目名，撤销用 store.restore 原样搬回（回收站不留副本），条目已被清掉时退回快照；撤销修改用新增的 store.writeRawAtomic（越界校验 + 原子写）",
+        "测试：plan-safety.test.ts 2 条（撤销 trash 与 edit 逐字还原、回收站清零、无临时文件；回收站已清空时用快照写回）",
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md G4（agent-exec.ts 撤销 trash 直接 fs.writeFileSync，违反硬性约束 2）。 用户 2026-12-28 批准先修这四个。"
     },
     {
       "id": "fix-205",

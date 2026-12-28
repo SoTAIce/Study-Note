@@ -14,6 +14,8 @@ type BatchEntry = {
   afterHash: string;
   snapshot?: string;
   ok?: boolean;
+  /** trash 动作移进回收站后的条目名：撤销时从回收站原样搬回、不留副本（fix-204） */
+  trashName?: string;
 };
 
 export type BatchMeta = { planId: string; entries: BatchEntry[] };
@@ -33,9 +35,19 @@ export function executePlan(
   plan: NormalizedPlan,
   opts: { skip?: number[] } = {},
 ): { results: OpResult[] } {
-  const skip = new Set(opts.skip ?? []);
+  const skip = expandSkip(plan, opts.skip ?? []);
   const ops = plan.ops.filter((op) => !skip.has(op.index));
   const dir = batchDirOf(deps.dataDir, plan.id);
+  // fix-201：同一批已经执行过（有成功写入的记录）就拒绝，免得第二次执行覆盖撤销用的快照
+  const metaFile = path.join(dir, "meta.json");
+  if (fs.existsSync(metaFile)) {
+    try {
+      const existing = JSON.parse(fs.readFileSync(metaFile, "utf8")) as BatchMeta;
+      if (existing.entries.length > 0) throw new AlreadyExecutedError("这批改动已经执行过了，不能重复执行");
+    } catch (err) {
+      if (err instanceof AlreadyExecutedError) throw err;
+    }
+  }
   fs.mkdirSync(dir, { recursive: true });
 
   // 1) 先快照：撤销要靠它，且必须在动手之前写下来
@@ -76,7 +88,7 @@ export function executePlan(
         });
       } else if (op.kind === "trash") {
         assertUnchanged(deps.store, op);
-        deps.store.moveToTrash(op.path);
+        entry.trashName = deps.store.moveToTrash(op.path).name;
       } else {
         assertUnchanged(deps.store, op);
         if (op.groupOnly) {
@@ -117,8 +129,13 @@ export function executePlan(
     }
   }
 
-  const meta: BatchMeta = { planId: plan.id, entries: entries.filter((entry) => entry.ok) };
-  fs.writeFileSync(path.join(dir, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+  const done = entries.filter((entry) => entry.ok);
+  if (done.length === 0) {
+    // 一条都没成：不留批次记录，计划保持待审批，处理完冲突可以再执行
+    fs.rmSync(dir, { recursive: true, force: true });
+  } else {
+    writeMeta(dir, { planId: plan.id, entries: done });
+  }
 
   return { results };
 }
@@ -140,24 +157,29 @@ export function undoPlan(
   const meta = JSON.parse(fs.readFileSync(metaFile, "utf8")) as BatchMeta;
 
   let restored = 0;
+  const remaining: BatchEntry[] = [];
   for (const entry of [...meta.entries].reverse()) {
     const op = plan.ops.find((item) => item.index === entry.index);
     if (!op) continue;
     const hash = currentHash(deps.store, op);
     if (hash !== entry.afterHash) {
       skipped.push({ path: entry.path, reason: "执行之后这篇又被改过，跳过以免覆盖" });
+      remaining.push(entry);
       continue;
     }
     deps.indexer.ignoreNext(entry.path);
     try {
       if (entry.kind === "create") {
         if (fs.existsSync(deps.store.absPath(entry.path))) deps.store.moveToTrash(entry.path);
+      } else if (entry.kind === "trash" && entry.trashName && trashEntryExists(deps.store, entry.trashName)) {
+        // fix-204：从回收站原样搬回原路径（路径此刻是空的，上面校验过），回收站里不再留一份
+        deps.store.restore(entry.trashName);
       } else if (entry.snapshot && fs.existsSync(entry.snapshot)) {
-        const abs = deps.store.absPath(entry.path);
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, fs.readFileSync(entry.snapshot));
+        // fix-204：经 store 原子写回快照原文（以前直接 fs.writeFileSync，不走 store、写到一半会坏）
+        deps.store.writeRawAtomic(entry.path, fs.readFileSync(entry.snapshot, "utf8"));
       } else {
         skipped.push({ path: entry.path, reason: "快照丢了" });
+        remaining.push(entry);
         continue;
       }
       restored += 1;
@@ -165,13 +187,42 @@ export function undoPlan(
       else deps.indexer.removeFile(entry.path);
     } catch (err) {
       skipped.push({ path: entry.path, reason: (err as Error).message });
+      remaining.push(entry);
     }
   }
 
+  // fix-201：只留下没还原的条目，下次「撤销」只重试它们（已还原的不会再被当成「之后又被改过」）
+  writeMeta(dir, { planId: plan.id, entries: remaining.reverse() });
   return { restored, skipped };
 }
 
 class UnchangedError extends Error {}
+
+export class AlreadyExecutedError extends Error {}
+
+function writeMeta(dir: string, meta: BatchMeta): void {
+  const file = path.join(dir, "meta.json");
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+  fs.renameSync(tmp, file);
+}
+
+function trashEntryExists(store: NoteStore, name: string): boolean {
+  return fs.existsSync(path.join(store.trashDir, name));
+}
+
+/**
+ * 合并展开出来的几条动作（同一个 bundle）要么一起执行、要么一起跳过（fix-202）：
+ * 跳过了其中任意一条，就把整组都跳过——不能只跳过「新建」而照样把来源删掉。
+ */
+export function expandSkip(plan: NormalizedPlan, skip: number[]): Set<number> {
+  const out = new Set(skip);
+  for (const op of plan.ops) {
+    if (!out.has(op.index) || !op.bundle) continue;
+    for (const other of plan.ops) if (other.bundle === op.bundle) out.add(other.index);
+  }
+  return out;
+}
 
 function assertUnchanged(store: NoteStore, op: NormalizedOp): void {
   const hash = currentHash(store, op);

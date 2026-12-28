@@ -209,7 +209,9 @@ export async function runTurn(deps: RunTurnDeps, onEvent: (event: AgentEvent) =>
         try {
           const plan = normalizePlan(call.args, deps.tools.planDeps);
           const stored: StoredPlan = { ...plan, status: "pending" };
-          patchChat(deps.dataDir, deps.chatId, { plans: [...chat.plans, stored] }, { now: deps.now });
+          // fix-201：现读现写。回合进行中用户可能已经执行 / 撤销了别的计划，用回合开始时的旧列表会把它们冲回去
+          const latest = getChat(deps.dataDir, deps.chatId).plans;
+          patchChat(deps.dataDir, deps.chatId, { plans: [...latest, stored] }, { now: deps.now });
           messages.push({ role: "tool", callId: call.id, name: call.name, content: `计划已提交（${plan.id}），等用户审批。` });
           persist();
           onEvent({ type: "plan", messageId, plan: { id: plan.id, summary: plan.summary, ops: plan.ops } });

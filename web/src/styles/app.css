@@ -3816,6 +3816,13 @@ button.stat-card:hover {
   font-family: var(--font-mono, monospace);
 }
 
+/* fix-202：合并展开的一组只能一起勾选 */
+.plan-op__bundle {
+  flex-basis: 100%;
+  margin: 0 0 0 26px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
 /* ai-001：动作的一句话说明（改了几处、标签 / 标题 / 分组怎么变） */
 .plan-op__detail {
   flex-basis: 100%;

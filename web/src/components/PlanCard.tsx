@@ -1,6 +1,6 @@
 import { useState } from "react";
 import Preview from "./Preview.tsx";
-import { canExecute, diffLabel, opLabel, planParts, planSummary, type PlanOpView } from "../lib/plan-view.ts";
+import { canExecute, diffLabel, opLabel, planParts, planSummary, toggleSkipped, type PlanOpView } from "../lib/plan-view.ts";
 import type { ExecuteResult, StoredPlanView, UndoResult } from "../agent-api.ts";
 
 type Props = {
@@ -27,12 +27,7 @@ export default function PlanCard({ plan, busy, onExecute, onUndo }: Props) {
   const parts = planParts(ops);
 
   const toggleSkip = (index: number) => {
-    setSkipped((prev) => {
-      const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
-      return next;
-    });
+    setSkipped((prev) => toggleSkipped(ops, prev, index));
   };
 
   const run = async () => {
@@ -101,6 +96,9 @@ export default function PlanCard({ plan, busy, onExecute, onUndo }: Props) {
                 <span className={`plan-op__diff${op.kind === "trash" ? " is-danger" : ""}`}>{diffLabel(op)}</span>
               </button>
               {op.detail ? <p className="plan-op__detail">{op.detail}</p> : null}
+              {op.bundle ? (
+                <p className="plan-op__bundle">属于同一次合并：这几行只能一起执行或一起取消</p>
+              ) : null}
               {result ? (
                 <span className={`plan-op__result is-${result.status}`}>
                   {result.status === "ok" ? "✓" : result.status === "conflict" ? "冲突跳过" : "失败"}
