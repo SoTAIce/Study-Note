@@ -430,7 +430,8 @@ test("系统提示和计划工具说明（ai-006 / ai-007）：summary 要和 op
   assert.match(AGENT_SYSTEM_PROMPT, /哪几篇留到下一批/);
   assert.match(AGENT_SYSTEM_PROMPT, /不要往笔记里加原文没有的句子/);
   assert.match(AGENT_SYSTEM_PROMPT, /想合并进其中一篇就把 path 写成那篇/);
-  assert.match(PROPOSE_PLAN_SPEC.description, /同一篇笔记在一个计划里只写一条/);
+  // fix-210（审查 G11）：原来这里锁着「第二条会冲突」那句过时说明；ai-004 起同一篇的多条会合成一条
+  assert.match(PROPOSE_PLAN_SPEC.description, /同一篇笔记最好只写一条/);
   assert.match(PROPOSE_PLAN_SPEC.description, /path 写成来源里的某一篇 = 合并进那篇/);
   const summary = (PROPOSE_PLAN_SPEC.parameters as { properties: { summary: { description: string } } }).properties.summary.description;
   assert.match(summary, /和 ops 一一对得上/);

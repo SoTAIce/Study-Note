@@ -1090,6 +1090,8 @@ button.group-row__toggle:focus-visible {
 
 .editor__head {
   display: flex;
+  /* fix-210：右栏开着、窗口不宽时，工具栏换到标题下面一行，标题不被「已保存」挤窄 */
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 16px;
   padding: 22px 32px 14px;
@@ -1097,7 +1099,7 @@ button.group-row__toggle:focus-visible {
 }
 
 .editor__titlewrap {
-  flex: 1;
+  flex: 1 1 320px;
   min-width: 0;
 }
 
@@ -3990,6 +3992,12 @@ button.stat-card:hover {
 
 .agent-provider__title .btn {
   margin-left: auto;
+}
+
+/* fix-210：服务商卡片里「清除 Key」按钮 */
+.agent-provider__clear {
+  justify-self: start;
+  margin-top: 2px;
 }
 
 .agent-provider label {

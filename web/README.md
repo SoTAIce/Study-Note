@@ -22,3 +22,12 @@ React 19 + Vite，无状态管理库。入口 `src/main.tsx` → `src/App.tsx`�
 - 窄屏断点 760px：左栏变抽屉。改布局后跑 `pnpm e2e`（含 390px 宽度不溢出检查）。
 - 自动保存相关的 ref（`dirtyRef` / `hashRef` / `checkpointRef`）是并发正确性的关键，改动前读 `doSave()` 注释。
 - 外部编辑同步：收到变化后先等进行中的保存落地，再拉一次磁盘版本比 hash（`checkCurrentNoteExternally`）。规则：一致就忽略；干净就重载；有未保存修改就出冲突；404 隔 1.5 秒复查后把编辑器内容存进回收站再关闭。
+
+### 2026-12-28 审查修复（fix-206～fix-210）补充
+
+- `PlanCard`：每条写笔记标题，路径小字跟在后面；展开后先看「逐行差异」（`DiffView`，只留改动附近 3 行），「改动前」不再把文件头当正文渲染（`plan-view.ts` 的 `bodyOfRaw`）（fix-206）。
+- `lib/arrange.ts` 的 `normalizeFreeHeadings` 认更多标题写法（「一、背景」「（二）」「第三节」「**背景**」「背景 说明」，`~~~` 围栏里的不动）；`cleanFreeReply` 围栏后面跟着话时不留孤立的 ```；`lib/coverage.ts` 数字和英文术语按词边界核对、补回时跳过代码块（fix-207）。
+- `lib/md-import.ts` 判断文件头的规则和服务端 `parse.ts` 逐条一致（Obsidian 顶格的 `- a` 列表）（fix-208）。
+- `SecretNotice` 在 config.json 损坏 / 有损坏备份时提示；App 读不到模板时弹一条提示（fix-209）。
+- fix-210：`CaptureModal` 焦点不在输入框时 Esc 也能关；`api.errorMessage` 去掉「参数错误：」前缀；`ProviderSettings` 有「清除 Key」，清空「单次最多输出」= 回默认；`HelpPanel` 页签带 `aria-controls` / `tabpanel`；`ArrangeDialog` 已有结果时点遮罩先确认；编辑页标题区工具栏可以换行，右栏开着时标题不被挤窄；右栏整理配方先确认存盘成功再去对话页。
+

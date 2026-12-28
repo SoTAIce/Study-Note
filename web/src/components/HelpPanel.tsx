@@ -176,6 +176,8 @@ export default function HelpPanel({ initialTab, onClose, onNotify, onInstalled, 
                 key={value}
                 type="button"
                 role="tab"
+                id={`help-tab-${value}`}
+                aria-controls={`help-panel-${value}`}
                 aria-selected={tab === value}
                 className={`segmented__btn segmented__btn--text${tab === value ? " is-active" : ""}`}
                 onClick={() => setTab(value)}
@@ -190,7 +192,7 @@ export default function HelpPanel({ initialTab, onClose, onNotify, onInstalled, 
         </header>
 
         {tab === "cheat" ? (
-          <div className="help-panel__cheat">
+          <div className="help-panel__cheat" role="tabpanel" id="help-panel-cheat" aria-labelledby="help-tab-cheat">
             <div className="help-panel__filter">
               <Icon name="search" size={14} />
               <input
@@ -229,7 +231,7 @@ export default function HelpPanel({ initialTab, onClose, onNotify, onInstalled, 
             </div>
           </div>
         ) : (
-          <div className="help-panel__manual">
+          <div className="help-panel__manual" role="tabpanel" id="help-panel-manual" aria-labelledby="help-tab-manual">
             {loadError ? (
               <p className="history__state history__state--error" role="alert">
                 读不到使用手册：{loadError}

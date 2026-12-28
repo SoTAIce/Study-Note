@@ -22,6 +22,8 @@ export default function ProviderSettings({ open, onClose, onSaved }: Props) {
   const [note, setNote] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [savedCount, setSavedCount] = useState(0);
+  /** 点了「清除 Key」、等保存时一起清掉的服务商（fix-210） */
+  const [clearing, setClearing] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!open) return;
@@ -60,11 +62,13 @@ export default function ProviderSettings({ open, onClose, onSaved }: Props) {
           ...item,
           baseUrl: draft?.baseUrl ?? item.baseUrl,
           defaultModel: draft?.model ?? item.defaultModel,
-          ...(draft?.maxTokens && Number(draft.maxTokens) > 0 ? { maxTokens: Number(draft.maxTokens) } : {}),
+          // 清空「单次最多输出」= 回到默认（fix-210）：发 0，服务端夹回默认 16000
+          ...(draft?.maxTokens !== undefined ? { maxTokens: Number(draft.maxTokens) > 0 ? Number(draft.maxTokens) : 0 } : {}),
           ...(draft?.apiKey ? { apiKey: draft.apiKey } : {}),
         };
       });
-      const saved = await agent.saveAgentProviders({ activeId: providers.activeId, items });
+      const saved = await agent.saveAgentProviders({ activeId: providers.activeId, items, clearApiKeys: [...clearing] });
+      setClearing(new Set());
       const list = roots
         .split(/\r?\n/)
         .map((line) => line.trim())
@@ -144,8 +148,25 @@ export default function ProviderSettings({ open, onClose, onSaved }: Props) {
                   type="password"
                   value={drafts[item.id]?.apiKey ?? ""}
                   onChange={(event) => patchDraft(item.id, { apiKey: event.target.value })}
-                  placeholder={item.apiKeyMasked || "填过就留空表示不改"}
+                  placeholder={clearing.has(item.id) ? "保存后清除这个 Key" : item.apiKeyMasked || "填过就留空表示不改"}
                 />
+                {item.configured ? (
+                  <button
+                    type="button"
+                    className="btn btn--small agent-provider__clear"
+                    onClick={() => {
+                      setClearing((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(item.id)) next.delete(item.id);
+                        else next.add(item.id);
+                        return next;
+                      });
+                      patchDraft(item.id, { apiKey: "" });
+                    }}
+                  >
+                    {clearing.has(item.id) ? "不清除了" : "清除 Key"}
+                  </button>
+                ) : null}
               </label>
               <label>
                 模型

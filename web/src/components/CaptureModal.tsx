@@ -93,6 +93,13 @@ export default function CaptureModal({ open, onClose, onCaptured }: Props) {
     >
       <div
         className="capture"
+        // fix-210：焦点不在输入框（比如点了标题）时按 Esc 也能关；输入框里的 Esc 已经在下面处理过、不会冒泡两次
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.defaultPrevented) {
+            event.preventDefault();
+            if (status !== "submitting") onClose();
+          }
+        }}
         ref={dialogFocusRef} role="dialog"
         aria-modal="true"
         aria-label="快速捕获"

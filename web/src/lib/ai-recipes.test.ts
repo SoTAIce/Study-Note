@@ -22,7 +22,10 @@ test("有当前笔记：带上标题和路径；点名该用的工具和动作",
   }
 
   const links = recipePrompt("tags-links", target);
-  for (const word of ["get_links", "list_tags", "search_notes", "set_meta", "edit"]) assert.ok(links.includes(word), word);
+  for (const word of ["get_links", "list_tags", "search_notes", "edit", "tags"]) assert.ok(links.includes(word), word);
+  // fix-210：同一篇写成一条 edit（顺带 tags），不再让模型对同一篇写 set_meta + edit 两条
+  assert.match(links, /这一篇写成一条 edit/);
+  assert.equal(links.includes("set_meta"), false);
   assert.match(links, /不要改写正文/);
 });
 

@@ -78,6 +78,8 @@ export function getAgentProviders(): Promise<ProvidersView> {
 export function saveAgentProviders(patch: {
   activeId?: string;
   items?: Array<Partial<ProviderView> & { id: string; apiKey?: string }>;
+  /** 要清掉已保存 Key 的服务商 id（fix-210） */
+  clearApiKeys?: string[];
 }): Promise<ProvidersView> {
   return request<ProvidersView>("/agent/providers", { method: "PUT", body: jsonBody(patch) });
 }

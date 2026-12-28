@@ -98,7 +98,7 @@ function resolveWithinRoots(roots: string[], target: string, deny?: DenyRule): s
 export const PROPOSE_PLAN_SPEC: ToolSpec = {
   name: "propose_plan",
   description: [
-    "提交一次笔记改动计划供用户审批。这是唯一能修改笔记的方式；调用后本轮结束，由用户决定是否执行。一次最多 20 个动作。同一篇笔记在一个计划里只写一条（第二条会因为文件已被第一条改过而在执行时冲突跳过）——改正文、标题、标签、分组都能写进同一条 edit。",
+    "提交一次笔记改动计划供用户审批。这是唯一能修改笔记的方式；调用后本轮结束，由用户决定是否执行。一次最多 20 个动作。同一篇笔记最好只写一条：改正文、标题、标签、分组都能写进同一条 edit（写成几条也会被合成一条，但一条更清楚）。",
     "选动作的原则——能小改就别整篇重写（整篇重写又慢又容易漏内容、也容易因为太长被截断）：",
     "- edit：改正文里的几处。每处给 find（从 read_note 读到的原文里**逐字照抄**的一段，要在全文里唯一）和 replace（换成什么）。插入新内容就把插入点前后的一句作为 find、在 replace 里带上原句加新内容。同一条 edit 还能顺便改 title / tags / group；",
     "- set_meta：只改标题和 / 或标签，正文不动（tags 给完整的新列表）；",

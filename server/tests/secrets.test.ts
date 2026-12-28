@@ -147,7 +147,7 @@ describe("密钥加密存放（sec-001）", () => {
 
     assert.equal(loadAiConfig(dataDir, {}), null, "解不开等于没配置，不能把密文当 Key 发出去");
     assert.equal(loadBackupConfig(dataDir), null);
-    assert.deepEqual(secretStatus(dataDir), { keyPath: secretKeyPath(), keyExists: false, unreadable: 2 });
+    assert.deepEqual(secretStatus(dataDir), { keyPath: secretKeyPath(), keyExists: false, unreadable: 2, configCorrupt: false, configBackups: [] });
 
     // 只改了服务商：AI / 备份段的密文原样留着
     patchConfig(dataDir, { providers: { activeId: "z", items: [] } });

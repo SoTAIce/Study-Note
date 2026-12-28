@@ -80,3 +80,85 @@ describe("fix-207：超时按输出上限放宽", () => {
     assert.equal(aiTimeoutMs(200_000), 900_000);
   });
 });
+
+describe("fix-209：配置文件损坏", () => {
+  test("坏的 config.json：读出来当空、状态里报损坏；保存前先备份成 config.json.bad-*，备份里是原文；之后状态报有备份", async () => {
+    const { configBackups, configCorrupt, patchConfig, readConfig, secretStatus } = await import("../config.ts");
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "study-cfg-bad-"));
+    try {
+      const bad = '{ "providers": { "items": [ 坏掉';
+      fs.writeFileSync(path.join(dataDir, "config.json"), bad);
+      assert.deepEqual(readConfig(dataDir), {});
+      assert.equal(configCorrupt(dataDir), true);
+      assert.equal(secretStatus(dataDir).configCorrupt, true);
+      patchConfig(dataDir, { model: "m" });
+      const backups = configBackups(dataDir);
+      assert.equal(backups.length, 1);
+      assert.match(backups[0], /^config\.json\.bad-\d{8}-\d{6}$/);
+      assert.equal(fs.readFileSync(path.join(dataDir, backups[0]), "utf8"), bad, "备份里是坏文件原文");
+      assert.deepEqual(readConfig(dataDir), { model: "m" });
+      assert.equal(configCorrupt(dataDir), false);
+      assert.deepEqual(secretStatus(dataDir).configBackups, backups);
+      patchConfig(dataDir, { model: "m2" });
+      assert.equal(configBackups(dataDir).length, 1, "好的文件再保存不会再备份");
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("坏的 templates.json：没指定模板的新建照样成功（不套模板）；明确指定了模板仍报错", async () => {
+    const { resolveNewNoteTemplate } = await import("../templates.ts");
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "study-tpl-bad-"));
+    try {
+      fs.writeFileSync(path.join(dataDir, "templates.json"), "{ broken");
+      assert.equal(resolveNewNoteTemplate(dataDir, "某组", undefined), null);
+      assert.equal(resolveNewNoteTemplate(dataDir, null, null), null);
+      assert.throws(() => resolveNewNoteTemplate(dataDir, null, "实现详情"));
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("fix-210：小问题", () => {
+  test("L1：合并改双链时，代码块和行内代码里的 [[旧]] 不改", async () => {
+    const { retargetLinks } = await import("../agent-plan.ts");
+    const body = "看 [[旧]]\n\n```md\n[[旧]] 是例子\n```\n\n还有 `[[旧]]` 和 ~~~\n不是围栏\n\n[[旧|别名]]";
+    const out = retargetLinks(body, "旧", "新");
+    assert.equal(out.count, 2);
+    assert.equal(out.body, "看 [[新]]\n\n```md\n[[旧]] 是例子\n```\n\n还有 `[[旧]]` 和 ~~~\n不是围栏\n\n[[新|别名]]");
+  });
+
+  test("G11：propose_plan 的说明不再说「第二条会冲突」（ai-004 起会合成一条）", async () => {
+    const { PROPOSE_PLAN_SPEC } = await import("../agent-tools.ts");
+    assert.equal(PROPOSE_PLAN_SPEC.description.includes("冲突跳过"), false);
+    assert.match(PROPOSE_PLAN_SPEC.description, /写成几条也会被合成一条/);
+  });
+});
+
+describe("fix-210：错误提示", () => {
+  test("界面上的错误去掉「参数错误：」前缀", async () => {
+    const { errorMessage } = await import("../../web/src/api.ts");
+    assert.equal(errorMessage(new Error("参数错误：最多两层：父分组/子项目")), "最多两层：父分组/子项目");
+    assert.equal(errorMessage(new Error("别的错")), "别的错");
+  });
+});
+
+describe("fix-210：服务商设置", () => {
+  test("L5：clearApiKeys 清掉已保存的 Key；maxTokens 传 0 回到默认", async () => {
+    const { loadProviders, saveProviders, clampMaxTokens } = await import("../providers/index.ts");
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "study-prov-"));
+    try {
+      const item = { id: "p1", name: "P", kind: "openai", baseUrl: "https://x.example/v1", apiKey: "sk-1", models: ["m"], defaultModel: "m", maxTokens: 2048 };
+      saveProviders(dataDir, { activeId: "p1", items: [item as never] });
+      assert.equal(loadProviders(dataDir).items[0].apiKey, "sk-1");
+      saveProviders(dataDir, { items: [{ ...item, apiKey: "", maxTokens: 0 } as never] });
+      assert.equal(loadProviders(dataDir).items[0].apiKey, "sk-1", "没点清除：空 Key 不覆盖");
+      assert.equal(loadProviders(dataDir).items[0].maxTokens, clampMaxTokens(0));
+      saveProviders(dataDir, { items: [{ ...item, apiKey: "" } as never], clearApiKeys: ["p1"] });
+      assert.equal(loadProviders(dataDir).items[0].apiKey, "");
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});

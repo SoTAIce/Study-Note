@@ -295,9 +295,9 @@ export function jsonBody(value: unknown): string {
 }
 
 export function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
-  if (err instanceof Error) return err.message;
-  return String(err);
+  const raw = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+  // fix-210：服务端的「参数错误：」对普通用户太技术，界面上去掉前缀
+  return raw.replace(/^参数错误[：:]\s*/, "");
 }
 
 /** 把 409 响应识别成界面可直接用的冲突信息。 */
@@ -720,7 +720,7 @@ export function testBackup(): Promise<{ ok: boolean; message?: string }> {
 }
 
 /** 密钥加密存放（sec-001）：钥匙文件在哪、有几处已保存的密钥解不开 */
-export type SecretStatus = { keyPath: string; keyExists: boolean; unreadable: number };
+export type SecretStatus = { keyPath: string; keyExists: boolean; unreadable: number; configCorrupt?: boolean; configBackups?: string[] };
 
 export function getSecretStatus(): Promise<SecretStatus> {
   return request("/secrets/status");

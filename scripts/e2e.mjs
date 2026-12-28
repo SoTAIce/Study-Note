@@ -2512,6 +2512,21 @@ try {
     await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
   });
 
+  await step("小问题修复（fix-210）：快速捕获焦点不在输入框时 Esc 也能关；回收站非法条目名回 400", async () => {
+    await page.keyboard.press("Control+Shift+Space");
+    const capture = page.getByRole("dialog", { name: "快速捕获" });
+    await capture.waitFor({ timeout: 5000 });
+    await capture.getByRole("heading", { name: "记一条想法" }).click();
+    await page.keyboard.press("Escape");
+    await capture.waitFor({ state: "detached", timeout: 3000 });
+    const errorsBefore = pageErrors.length;
+    const status = await page.evaluate(async () => (await fetch("/api/trash/..%2Fconfig.json/restore", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status);
+    expect(status === 400, `非法条目名应回 400，实际 ${status}`);
+    // 这个 400 是故意请求的，不算页面报错
+    const during = pageErrors.splice(errorsBefore);
+    pageErrors.push(...during.filter((e) => !/status of 400 .*\/api\/trash\//.test(e)));
+  });
+
   await step("外部编辑器写的文件头（块状 tags、aliases、未知键）在应用里编辑保存后原样保留", async () => {
     const file = path.join(notesDir, "obsidian-style.md");
     const head = "---\ntitle: Obsidian 写的笔记\naliases:\n  - 黑曜石\ntags:\n  - 读书\n  - 复习\ncssclass: wide\n---\n";

@@ -109,8 +109,12 @@ export function defaultTemplateFor(state: TemplatesState, group: string | null |
  */
 export function resolveNewNoteTemplate(dataDir: string, group: string | null, requested: unknown): NoteTemplate | null {
   if (requested === null || requested === "") return null;
+  if (requested === undefined) {
+    // fix-209：没指定模板、只是想套用组的默认模板时，templates.json 坏了就当不用模板，笔记照样建出来
+    const quiet = readTemplatesQuiet(dataDir);
+    return quiet ? defaultTemplateFor(quiet, group) : null;
+  }
   const state = readTemplates(dataDir);
-  if (requested === undefined) return defaultTemplateFor(state, group);
   if (typeof requested !== "string") throw new TemplatesHttpError(400, "参数错误：template 必须是字符串");
   const template = findTemplate(state.templates, requested);
   if (!template) throw new TemplatesHttpError(400, `参数错误：没有叫「${requested.trim()}」的模板`);

@@ -30,10 +30,19 @@ export function retargetLinks(body: string, oldTitle: string, newTitle: string):
   const escaped = oldTitle.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(`(!?)\\[\\[\\s*${escaped}\\s*((?:#[^\\]|]*)?)(\\|[^\\]]*)?\\]\\]`, "giu");
   let count = 0;
-  const next = body.replace(pattern, (_all, bang: string, anchor: string, alias: string | undefined) => {
-    count += 1;
-    return `${bang}[[${newTitle.trim()}${anchor ?? ""}${alias ?? ""}]]`;
-  });
+  // fix-210：代码块和行内代码里的 [[旧]] 是原样的代码，不改
+  // 围栏只认行首的 ``` / ~~~（一直到行首的同种围栏或文末）；行内代码是一对反引号
+  const parts = body.split(/((?:^|\n)[ \t]*```[^\n]*\n[\s\S]*?(?:\n[ \t]*```[^\n]*|$)|(?:^|\n)[ \t]*~~~[^\n]*\n[\s\S]*?(?:\n[ \t]*~~~[^\n]*|$)|`[^`\n]*`)/);
+  const next = parts
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replace(pattern, (_all, bang: string, anchor: string, alias: string | undefined) => {
+            count += 1;
+            return `${bang}[[${newTitle.trim()}${anchor ?? ""}${alias ?? ""}]]`;
+          }),
+    )
+    .join("");
   return { body: next, count };
 }
 

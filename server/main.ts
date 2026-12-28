@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.ts";
 import { appStamp } from "./app-stamp.ts";
-import { migrateSecrets } from "./config.ts";
+import { configCorrupt, migrateSecrets } from "./config.ts";
 import { createApi } from "./api.ts";
 import { createBackupService } from "./backup.ts";
 import { openDb } from "./db.ts";
@@ -23,6 +23,10 @@ try {
   if (sealed > 0) console.log(`已把 ${sealed} 处密钥改成加密存放`);
 } catch (err) {
   console.warn(`密钥加密失败，暂时保持原样：${(err as Error).message}`);
+}
+// fix-209：坏的 config.json 启动时就说清楚，别等保存时才发现
+if (configCorrupt(dataDir)) {
+  console.warn("data/config.json 不是合法的 JSON：AI 和备份设置先按默认处理；下次保存设置前会先把坏文件备份成 config.json.bad-<时间>");
 }
 
 const store = new NoteStore({
