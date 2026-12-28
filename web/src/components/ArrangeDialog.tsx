@@ -6,6 +6,7 @@ import { diffLines, diffStats, foldUnchanged } from "../lib/diff.ts";
 import { isTopDialog } from "../lib/focus-trap.ts";
 import { OTHER_SECTION, type NoteTemplate } from "../lib/templates.ts";
 import { useDialogFocus } from "../lib/use-dialog-focus.ts";
+import { useConfirm } from "./ConfirmDialog.tsx";
 import DiffView from "./DiffView.tsx";
 import Icon from "./Icon.tsx";
 
@@ -47,6 +48,7 @@ export default function ArrangeDialog({ noteTitle, templates, initialTemplate, c
   const dialogRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   useDialogFocus(dialogRef);
+  const confirm = useConfirm();
 
   const known = initialTemplate && templates.some((item) => item.name === initialTemplate) ? initialTemplate : null;
   const [choice, setChoice] = useState<string>(known ?? templates[0]?.name ?? "");
@@ -106,6 +108,20 @@ export default function ArrangeDialog({ noteTitle, templates, initialTemplate, c
   function restore(found: ArrangeResult): void {
     const body = restoreMissing(found.body, found.missing);
     setPhase({ kind: "done", result: { ...found, body, missing: checkCoverage(currentBody, body) } });
+  }
+
+  /** fix-210：已经有 AI 结果时点到遮罩先确认，免得误点丢掉刚生成的结果（应用内确认框，不用 window.confirm） */
+  async function closeFromOverlay(): Promise<void> {
+    if (phase.kind === "done") {
+      const ok = await confirm({
+        title: "关掉规整预览？",
+        message: "这次规整的结果还没应用，关掉就没了。",
+        confirmLabel: "关掉",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    onClose();
   }
 
   function cancel(): void {
@@ -247,7 +263,11 @@ export default function ArrangeDialog({ noteTitle, templates, initialTemplate, c
   }
 
   return (
-    <div className="overlay overlay--right" role="presentation" onMouseDown={onClose}>
+    <div
+      className="overlay overlay--right"
+      role="presentation"
+      onMouseDown={() => void closeFromOverlay()}
+    >
       <div
         className="history arrange"
         ref={dialogRef}

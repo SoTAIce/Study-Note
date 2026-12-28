@@ -337,6 +337,7 @@ export function cleanFreeReply(reply: string): string {
   // 整篇被围栏包住，前面可以有一两行很短的开场白（「好的，整理如下：」）
   const fenced = text.match(/^([^\n]{0,40}\n?[^\n]{0,40}?)```(?:markdown|md)?[ \t]*\n([\s\S]*?)\n?```$/i);
   if (fenced && !fenced[1].includes("```")) text = fenced[2].trim();
+  else text = unwrapLeadingFence(text);
   const firstHeading = text.search(/^## /m);
   // 第一个 ## 之前只有一两行短话（「好的，整理如下：」）就去掉
   if (firstHeading > 0) {
@@ -348,23 +349,55 @@ export function cleanFreeReply(reply: string): string {
 }
 
 /**
+ * 围栏包住了正文、但围栏后面还跟着几句话（「```markdown … ```\n\n补充一句」）时，
+ * 去掉开头那行围栏和与它配对的结束围栏，正文里自带的代码块不动（fix-207，以前会留下孤立的 ```）。
+ */
+function unwrapLeadingFence(text: string): string {
+  const lines = text.split("\n");
+  let start = 0;
+  // 开头可以有一两行短的客套话
+  while (start < Math.min(2, lines.length) && !/^```/.test(lines[start]) && [...lines[start]].length <= 40) start += 1;
+  if (!/^```(?:markdown|md)?[ \t]*$/i.test(lines[start] ?? "")) return text;
+  let depth = 0;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^```[ \t]*$/.test(lines[i])) {
+      if (depth === 0) {
+        return [...lines.slice(start + 1, i), ...lines.slice(i + 1)].join("\n").trim();
+      }
+      depth -= 1;
+    } else if (/^```\S/.test(lines[i])) {
+      depth += 1;
+    }
+  }
+  return text;
+}
+
+/**
  * 自由整理的小节标题清洗（ai-005）：模型偶尔把小节说明拼进标题（「## 背景：为什么做…」「## 1. 背景」「## 背景（说明）」），
  * 以模板小节名（和「其他」）开头、后面跟着冒号 / 括号 / 破折号 / 空格加说明的 ## 标题，改回小节名本身。别的标题不动。
  */
 export function normalizeFreeHeadings(body: string, template: NoteTemplate): string {
   const titles = [...template.sections.map((section) => section.title), OTHER_SECTION].sort((a, b) => b.length - a.length);
-  let inFence = false;
+  let fence: string | null = null;
   return body
     .split("\n")
     .map((line) => {
-      if (/^\s*```/.test(line)) inFence = !inFence;
-      if (inFence) return line;
-      const m = line.match(/^##[ \t]+(?:\d+[.、)）][ \t]*)?(.+?)[ \t]*$/);
+      // ``` 和 ~~~ 两种围栏都认（fix-207），围栏里的不动
+      const marker = line.match(/^\s*(```|~~~)/)?.[1];
+      if (marker && (fence === null || fence === marker)) {
+        fence = fence === null ? marker : null;
+        return line;
+      }
+      if (fence) return line;
+      // 编号前缀：「1.」「1、」「1)」「一、」「（一）」「第一节」（fix-207 补中文写法）
+      const m = line.match(/^##[ \t]+(?:(?:\d+|[一二三四五六七八九十]+)[.、)）][ \t]*|[（(][一二三四五六七八九十\d]+[)）][ \t]*|第[一二三四五六七八九十\d]+[节部分章][ \t：:]*)?(.+?)[ \t]*$/);
       if (!m) return line;
-      const text = m[1];
+      // 整个标题被 ** 或 __ 包住（「## **背景**」）
+      const text = m[1].replace(/^(\*\*|__)(.+)\1$/, "$2").trim();
       for (const title of titles) {
         if (text === title) return `## ${title}`;
-        if (text.startsWith(title) && /^[ \t]*[：:（(—\-–|｜]/.test(text.slice(title.length))) return `## ${title}`;
+        // 小节名后面跟着冒号 / 括号 / 破折号 / 竖线，或者空格加说明（「## 背景 为什么做」）
+        if (text.startsWith(title) && /^(?:[ \t]*[：:（(—\-–|｜]|[ \t]+\S)/.test(text.slice(title.length))) return `## ${title}`;
       }
       return line;
     })

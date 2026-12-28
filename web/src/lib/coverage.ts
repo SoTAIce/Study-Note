@@ -98,7 +98,14 @@ function present(fact: Fact, rewritten: string, squashed: string): boolean {
     const target = squash(fact.text);
     return [...rewritten.matchAll(/\[\[([^\]|#]+)/g)].some((m) => squash(m[1]) === target);
   }
-  return squashed.includes(squash(fact.text));
+  const needle = squash(fact.text);
+  if (fact.kind === "number" || fact.kind === "term") {
+    // 按词边界找（fix-207）：原文的 12 被删了，新稿里有 1200 不算「还在」；map 也不能算在 mapping 里
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const edge = fact.kind === "number" ? "[\\d.]" : "[\\p{L}\\p{N}_]";
+    return new RegExp(`(?<!${edge})${escaped}(?!${fact.kind === "number" ? "\\d" : edge})`, "u").test(squashed);
+  }
+  return squashed.includes(needle);
 }
 
 /** 原文按空行切段（代码块整块算一段），用来找「含有它的那一段」 */
@@ -147,7 +154,15 @@ export function restoreMissing(body: string, missing: Missing[]): string {
   const head = lines.findIndex((line) => line.trim() === `## ${OTHER_SECTION}`);
   if (head < 0) return `${lines.join("\n")}\n\n## ${OTHER_SECTION}\n\n${addition}\n`;
   let end = lines.length;
+  let fence: string | null = null;
   for (let i = head + 1; i < lines.length; i += 1) {
+    // 代码块里的「# 注释」不是标题（fix-207）
+    const marker = lines[i].match(/^\s*(```|~~~)/)?.[1];
+    if (marker && (fence === null || fence === marker)) {
+      fence = fence === null ? marker : null;
+      continue;
+    }
+    if (fence) continue;
     if (/^#{1,2}\s/.test(lines[i])) {
       end = i;
       break;

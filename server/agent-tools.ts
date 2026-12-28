@@ -7,6 +7,7 @@ import type { ToolSpec } from "./providers/types.ts";
 import { groupFilterSql } from "./groups.ts";
 import { findSimilar, linksOf, listGroups, listTags } from "./library.ts";
 import { MAX_NOTE_BODY as PLAN_MAX_NOTE_BODY } from "./agent-plan.ts";
+import { secretDir } from "./secrets.ts";
 
 /** 工具层错误：带上 code，便于测试与上层区分"模型参数错"和"库坏了"。 */
 export class ToolError extends Error {
@@ -61,16 +62,31 @@ export function resolveInside(root: string, rel: string): string {
   return target;
 }
 
+/**
+ * 不许 AI 读的地方（fix-205）：应用自己的数据目录（config.json、会话记录、历史快照、索引……）和放钥匙的目录；
+ * 但数据目录里的笔记库本身要放行——默认布局下笔记库就是 data/notes，以前整个 data/ 一起拒，read_file / read_dir 读不了任何笔记。
+ */
+export type DenyRule = { denied: string[]; allowed: string[] };
+
+function isBlocked(rule: DenyRule | undefined, candidate: string): boolean {
+  if (!rule) return false;
+  if (!rule.denied.some((denied) => isInside(denied, candidate))) return false;
+  return !rule.allowed.some((allowed) => isInside(allowed, candidate));
+}
+
+/** 不存在的路径 realpath 会抛错：退回词法上的绝对路径 */
+function realOrResolved(target: string): string {
+  return fs.existsSync(target) ? realOf(target) : path.resolve(target);
+}
+
 /** 在多个白名单根里找一个能容纳 target 的（笔记库之外要显式加白名单才读得到）。 */
-function resolveWithinRoots(roots: string[], target: string, denyReal?: string[]): string {
+function resolveWithinRoots(roots: string[], target: string, deny?: DenyRule): string {
   const resolved = path.resolve(target);
   const realTarget = fs.existsSync(resolved) ? realOf(resolved) : realOf(path.dirname(resolved));
   const candidate = fs.existsSync(resolved) ? realTarget : path.join(realTarget, path.basename(resolved));
 
-  // 自己的 data/ 目录永远不给读：里面是 config.json（明文 key）、会话记录、历史快照
-  for (const denied of denyReal ?? []) {
-    if (isInside(denied, candidate)) throw new ToolError("BAD_PATH", `这个目录不许读：${target}`);
-  }
+  // 自己的数据目录（笔记库除外）和钥匙目录永远不给读：里面是 config.json、会话记录、历史快照、secret.key
+  if (isBlocked(deny, candidate)) throw new ToolError("BAD_PATH", `这个目录不许读：${target}`);
 
   for (const root of roots) {
     const realBase = realOf(path.resolve(root));
@@ -82,7 +98,7 @@ function resolveWithinRoots(roots: string[], target: string, denyReal?: string[]
 export const PROPOSE_PLAN_SPEC: ToolSpec = {
   name: "propose_plan",
   description: [
-    "提交一次笔记改动计划供用户审批。这是唯一能修改笔记的方式；调用后本轮结束，由用户决定是否执行。一次最多 20 个动作。同一篇笔记在一个计划里只写一条（第二条会因为文件已被第一条改过而在执行时冲突跳过）——改正文、标题、标签、分组都能写进同一条 edit。",
+    "提交一次笔记改动计划供用户审批。这是唯一能修改笔记的方式；调用后本轮结束，由用户决定是否执行。一次最多 20 个动作。同一篇笔记最好只写一条：改正文、标题、标签、分组都能写进同一条 edit（写成几条也会被合成一条，但一条更清楚）。",
     "选动作的原则——能小改就别整篇重写（整篇重写又慢又容易漏内容、也容易因为太长被截断）：",
     "- edit：改正文里的几处。每处给 find（从 read_note 读到的原文里**逐字照抄**的一段，要在全文里唯一）和 replace（换成什么）。插入新内容就把插入点前后的一句作为 find、在 replace 里带上原句加新内容。同一条 edit 还能顺便改 title / tags / group；",
     "- set_meta：只改标题和 / 或标签，正文不动（tags 给完整的新列表）；",
@@ -152,13 +168,18 @@ export function createTools(deps: {
   store: NoteStore;
   notesRoot: string;
   readRoots: string[];
-  /** 应用自己的数据目录：无论白名单怎么配，都不许 AI 读它（config.json 里有明文 key） */
+  /** 应用自己的数据目录：无论白名单怎么配，都不许 AI 读它（笔记库除外）——里面是 config.json、会话记录、历史快照 */
   dataDir?: string;
+  /** 放钥匙文件的目录（secrets.ts 的 secretDir()），同样不许读；测试可以显式传 */
+  secretDir?: string;
   now?: () => Date;
 }): Tools {
   // 笔记库永远在可读范围内：用户加了别的目录，不该反过来把笔记本身关掉
   const roots = Array.from(new Set([deps.notesRoot, ...deps.readRoots]));
-  const denyReal = deps.dataDir ? [realOf(deps.dataDir)] : [];
+  const deny: DenyRule = {
+    denied: [...(deps.dataDir ? [realOrResolved(deps.dataDir)] : []), realOrResolved(deps.secretDir ?? secretDir())],
+    allowed: [realOrResolved(deps.notesRoot)],
+  };
 
   const specs: ToolSpec[] = [
     {
@@ -450,14 +471,12 @@ export function createTools(deps: {
     const rel = typeof args.path === "string" ? args.path.trim() : "";
     if (!rel) return { content: "参数错误：缺少 path", summary: "缺少 path" };
     const depth = clamp(Number(args.depth ?? 1), 1, 2);
-    const abs = resolveWithinRoots(roots, resolveCandidate(rel), denyReal);
+    const abs = resolveWithinRoots(roots, resolveCandidate(rel), deny);
     if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
       throw new ToolError("NOT_FOUND", `目录不存在：${rel}`);
     }
     const guard = (real: string) => {
-      for (const denied of denyReal) {
-        if (isInside(denied, real)) return false;
-      }
+      if (isBlocked(deny, real)) return false;
       return roots.some((root) => isInside(realOf(path.resolve(root)), real));
     };
     const tree = walk(realOf(abs), depth, 1, guard);
@@ -469,7 +488,7 @@ export function createTools(deps: {
     if (!rel) return { content: "参数错误：缺少 path", summary: "缺少 path" };
     const offset = Math.max(1, Math.trunc(Number(args.offset ?? 1)) || 1);
     const limit = clamp(Number(args.limit ?? DEFAULT_READ_LINES), 1, 2000);
-    const abs = resolveWithinRoots(roots, resolveCandidate(rel), denyReal);
+    const abs = resolveWithinRoots(roots, resolveCandidate(rel), deny);
     const stat = fs.statSync(abs, { throwIfNoEntry: false });
     if (!stat || !stat.isFile()) throw new ToolError("NOT_FOUND", `文件不存在：${rel}`);
     if (stat.size > MAX_FILE_BYTES * 5) throw new ToolError("TOO_LARGE", `文件太大（${stat.size} 字节），请用 offset/limit 分段读`);

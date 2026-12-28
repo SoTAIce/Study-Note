@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canExecute, diffLabel, opLabel, planParts, planSummary, toggleSkipped } from "./plan-view.ts";
+import { bodyOfRaw, canExecute, diffLabel, opLabel, planParts, planSummary, toggleSkipped } from "./plan-view.ts";
 
 const OPS = [
   { index: 0, kind: "create" as const, path: "新建.md", title: "新建" },
@@ -35,10 +35,12 @@ test("跳过所有 trash 后也不再需要确认", () => {
 });
 
 test("动作标签带符号与文件名", () => {
-  assert.equal(opLabel(OPS[0]), "＋ 新建.md");
-  assert.equal(opLabel(OPS[1]), "✎ 改写.md");
-  assert.equal(opLabel(OPS[2]), "✎ 追加.md");
-  assert.equal(opLabel(OPS[3]), "✗ 清理.md");
+  // fix-206：主标签显示笔记标题（路径在卡片上另行用小字显示）；没有标题时退回路径
+  assert.equal(opLabel(OPS[0]), "＋ 新建");
+  assert.equal(opLabel(OPS[1]), "✎ 改写");
+  assert.equal(opLabel(OPS[2]), "✎ 追加");
+  assert.equal(opLabel(OPS[3]), "✗ 清理");
+  assert.equal(opLabel({ ...OPS[1], title: "" }), "✎ 改写.md");
 });
 
 test("ai-001 新动作：统计里分开列，不算进回收站、不需要删除确认；差异标签", () => {
@@ -67,4 +69,11 @@ test("合并展开的一组只能一起勾选 / 取消（fix-202）；不在组�
   assert.deepEqual([...skipped].sort(), [0, 1, 2, 3], "取消「新建」就整组取消");
   assert.deepEqual([...toggleSkipped(ops, skipped, 2)].sort(), [], "勾回任意一行就整组勾回");
   assert.deepEqual([...toggleSkipped(ops, new Set(), 4)], [4]);
+});
+
+test("bodyOfRaw（fix-206）：去掉文件头只留正文；没有文件头、文件头没闭合时原样", () => {
+  assert.equal(bodyOfRaw("---\ntitle: A\ntags: [x]\n---\n\n正文\n"), "正文\n");
+  assert.equal(bodyOfRaw("---\r\ntitle: A\r\n---\r\n正文"), "正文");
+  assert.equal(bodyOfRaw("没有文件头\n---\n"), "没有文件头\n---\n");
+  assert.equal(bodyOfRaw("---\ntitle: 没闭合\n正文"), "---\ntitle: 没闭合\n正文");
 });

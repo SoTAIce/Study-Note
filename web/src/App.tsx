@@ -197,7 +197,11 @@ export default function App() {
   async function runRecipe(id: RecipeId): Promise<void> {
     const note = currentRef.current;
     if (!note) return;
-    await doSave();
+    // fix-210：先存盘成功才去对话页，否则 AI 读到的是旧内容
+    if (!(await doSave())) {
+      showToast("当前笔记还没保存成功，先处理冲突再让 AI 整理", "error");
+      return;
+    }
     const text = recipePrompt(id, { path: note.relPath, title: draft.title || note.meta.title, group: note.meta.group ?? null });
     setAiRequest((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
     setAiMounted(true);
@@ -277,8 +281,12 @@ export default function App() {
     draftRef.current = draft;
   }, [draft]);
   useEffect(() => {
-    // 读不到（旧服务端、templates.json 写坏了）就当没有模板：新建页照常能用，面板里会显示原因
-    templatesApi.getTemplates().then(setTemplates, () => setTemplates(null));
+    // 读不到（旧服务端、templates.json 写坏了）就当没有模板：新建页照常能用，面板里会显示原因；
+    // fix-209：同时提示一句，免得人以为模板都没了
+    templatesApi.getTemplates().then(setTemplates, (err: unknown) => {
+      setTemplates(null);
+      showToast(`笔记模板读不出来：${api.errorMessage(err)}。新建笔记先不套用模板，修好 data/templates.json 后刷新`, "error");
+    });
   }, []);
   useEffect(() => {
     currentRef.current = current;

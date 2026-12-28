@@ -30,6 +30,15 @@ export default function SecretNotice({ refresh = 0 }: { refresh?: number }) {
   const folder = status.keyPath.replace(/[\\/][^\\/]*$/, "");
   return (
     <>
+      {status.configCorrupt ? (
+        <p className="secret-notice secret-notice--warn" role="alert">
+          data/config.json 不是合法的 JSON：这里的设置先按默认显示。下次保存时会先把坏文件备份成 config.json.bad-&lt;时间&gt;，不会悄悄丢掉。
+        </p>
+      ) : status.configBackups && status.configBackups.length > 0 ? (
+        <p className="secret-notice secret-notice--warn">
+          之前损坏的配置备份在 data/{status.configBackups[0]}，里面可能有你的旧设置；需要的话照着重新填一下。
+        </p>
+      ) : null}
       {status.unreadable > 0 ? (
         <p className="secret-notice secret-notice--warn" role="alert">
           有 {status.unreadable} 处已保存的密钥在这台电脑上解不开（钥匙文件不在或不对），请重新填写；如果有原来电脑上的 secret.key，放回

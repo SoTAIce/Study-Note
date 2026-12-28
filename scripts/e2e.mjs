@@ -2249,6 +2249,15 @@ try {
       expect((await card.locator(".plan-card__meta").textContent()).includes("局部修改 1"), "卡片统计里应写「局部修改 1」");
       const detail = await card.locator(".plan-op__detail").first().textContent();
       expect(detail.includes("改了 1 处") && detail.includes("#e2e #整理"), `应说清改了几处、标签变成什么：${detail}`);
+      // fix-206：行标签是笔记标题（路径小字跟在后面），展开后有逐行差异，「改动前」不带文件头
+      const row = card.locator(".plan-op").first();
+      expect((await row.locator(".plan-op__label").textContent()).includes("AI 局部修改"), "行标签应是笔记标题");
+      expect((await row.locator(".plan-op__path").textContent()) === rel, "路径用小字显示");
+      await row.locator(".plan-op__main").click();
+      const added = await row.locator(".diff__line--add").allTextContents();
+      expect(added.some((line) => line.includes("见 [[E2E 双链]]")), `逐行差异里应有新增的那行：${added.join(" | ")}`);
+      await row.locator("summary", { hasText: "改动前" }).click();
+      expect(!(await row.locator(".plan-op__preview").textContent()).includes("title: AI 局部修改"), "改动前不应把文件头当正文");
       await page.screenshot({ path: path.join(artifacts, "34-ai-edit-plan.png") });
 
       await card.getByRole("button", { name: "执行这批改动" }).click();
@@ -2501,6 +2510,21 @@ try {
       await new Promise((resolve) => stub.close(resolve));
     }
     await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
+  });
+
+  await step("小问题修复（fix-210）：快速捕获焦点不在输入框时 Esc 也能关；回收站非法条目名回 400", async () => {
+    await page.keyboard.press("Control+Shift+Space");
+    const capture = page.getByRole("dialog", { name: "快速捕获" });
+    await capture.waitFor({ timeout: 5000 });
+    await capture.getByRole("heading", { name: "记一条想法" }).click();
+    await page.keyboard.press("Escape");
+    await capture.waitFor({ state: "detached", timeout: 3000 });
+    const errorsBefore = pageErrors.length;
+    const status = await page.evaluate(async () => (await fetch("/api/trash/..%2Fconfig.json/restore", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status);
+    expect(status === 400, `非法条目名应回 400，实际 ${status}`);
+    // 这个 400 是故意请求的，不算页面报错
+    const during = pageErrors.splice(errorsBefore);
+    pageErrors.push(...during.filter((e) => !/status of 400 .*\/api\/trash\//.test(e)));
   });
 
   await step("外部编辑器写的文件头（块状 tags、aliases、未知键）在应用里编辑保存后原样保留", async () => {

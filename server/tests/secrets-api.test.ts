@@ -63,7 +63,7 @@ describe("密钥接口（sec-001）", () => {
   test("GET /api/secrets/status：没存过密钥时钥匙还不存在、0 处解不开", async () => {
     const { status, json } = await call("GET", "/api/secrets/status");
     assert.equal(status, 200);
-    assert.deepEqual(json, { keyPath: secretKeyPath(), keyExists: false, unreadable: 0 });
+    assert.deepEqual(json, { keyPath: secretKeyPath(), keyExists: false, unreadable: 0, configCorrupt: false, configBackups: [] });
   });
 
   test("经接口保存服务商 Key 和备份密码：文件里是密文，接口只回打码值；钥匙删掉后状态报 2 处解不开", async () => {
@@ -91,10 +91,10 @@ describe("密钥接口（sec-001）", () => {
     assert.equal(raw.includes("sk-from-api-test-0001"), false);
     assert.equal(raw.includes("app-pass-from-api-02"), false);
     assert.equal((raw.match(/enc:v1:/g) ?? []).length, 2);
-    assert.deepEqual((await call("GET", "/api/secrets/status")).json, { keyPath: secretKeyPath(), keyExists: true, unreadable: 0 });
+    assert.deepEqual((await call("GET", "/api/secrets/status")).json, { keyPath: secretKeyPath(), keyExists: true, unreadable: 0, configCorrupt: false, configBackups: [] });
 
     fs.rmSync(secretKeyPath());
-    assert.deepEqual((await call("GET", "/api/secrets/status")).json, { keyPath: secretKeyPath(), keyExists: false, unreadable: 2 });
+    assert.deepEqual((await call("GET", "/api/secrets/status")).json, { keyPath: secretKeyPath(), keyExists: false, unreadable: 2, configCorrupt: false, configBackups: [] });
     const after = await call("GET", "/api/agent/providers");
     assert.equal((after.json.items as Array<{ configured: boolean }>)[0].configured, false, "解不开就是没填");
     assert.equal((await call("GET", "/api/backup/config")).json.configured, false);

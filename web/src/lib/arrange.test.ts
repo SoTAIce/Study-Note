@@ -247,3 +247,19 @@ test("freeArrangeMessages（ai-005）：要求标题只写小节名、不把说�
   assert.match(system.content, /标题只写小节名本身，逐字照抄，不加编号、冒号、括号或说明/);
   assert.match(system.content, /同一条信息只放进最合适的一个小节，不要在几个小节里重复写/);
 });
+
+test("normalizeFreeHeadings（fix-207）：「一、背景」「（二）设计」「第三节 待办」「**背景**」「背景 为什么做」都改回；~~~ 围栏里的不动；「背景知识」不动", () => {
+  const body = ["## 一、背景", "## （二）设计", "## 第三节 待办", "## **背景**", "## 背景 为什么做", "## 背景知识", "~~~", "## 背景：围栏里", "~~~"].join("\n");
+  assert.equal(
+    normalizeFreeHeadings(body, TPL),
+    ["## 背景", "## 设计", "## 待办", "## 背景", "## 背景", "## 背景知识", "~~~", "## 背景：围栏里", "~~~"].join("\n"),
+  );
+});
+
+test("cleanFreeReply（fix-207）：围栏包住正文、后面还跟着话时，去掉那对围栏、不留孤立的 ```；正文里的代码块不动", () => {
+  assert.equal(cleanFreeReply("```markdown\n## 背景\nA\n```\n\n补充一句"), "## 背景\nA\n\n补充一句\n");
+  assert.equal(
+    cleanFreeReply("好的：\n```md\n## 背景\n```ts\nx()\n```\n```\n\n补充"),
+    "## 背景\n```ts\nx()\n```\n\n补充\n",
+  );
+});

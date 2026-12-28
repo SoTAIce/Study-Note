@@ -6,9 +6,9 @@
 
 - 仓库根目录：`Study-Note/`
 - 标准启动 / 验证：`./init.sh`（依赖 → typecheck → test → build → e2e）
-- 最近一次全绿：2026-11-30，697 个单元/接口测试 + 四个基准 + E2E 42 步（本机）；GitHub Actions run 46375813903 Ubuntu + Windows 全绿
-- 待合并：data-002（数据可靠性）在分支 `claude/data-safety-fixes`，GitHub Actions run 51327138519 Ubuntu + Windows 全绿（709 个测试 + E2E 42 步），等用户决定是否并入 main
-- 优先级最高的未完成功能：AI 整理三期和真机测试修复（ai-001～ai-007）都已完成，待用户用真实模型复测；srs-002、blog-001 为 blocked
+- 最近一次全绿：2026-12-28，723 个单元/接口测试 + 四个基准 + E2E 43 步（本机，fix-205～fix-210 之后）；CI 结果见最新一节
+- 优先级最高的未完成功能：fix-211（审查报告里标「可疑」的 L8 / L9 / L13，要先复现）、perf-004；ai-004 / 005 / 007 待真实模型复测；PR #1（data-002）等用户决定
+- 待合并：data-002（数据可靠性）在分支 `claude/data-safety-fixes`（PR #1），等用户决定是否并入 main
 - 当前阻塞：无
 
 ## 会话记录
@@ -429,17 +429,6 @@
 - 用户：删掉 Gemini 推到 main 的 docs/新功能使用文档.md（和内置使用手册重复），并删掉 test-report 分支。分支内容（测试报告与截图）此前已合进开发分支和 main，删分支不丢内容；报告文件 docs/测试报告-2026-11-29-ai-organize.md 保留（功能清单的证据引用它）。
 - 用户已在 GitHub 上删掉 test-report 分支（本会话推送权限只到开发分支，删不了）。删使用文档的提交 c145814：CI run 46403658102 Ubuntu + Windows 全绿，已并入 main。
 
-### 会话 044 · 2026-12-28 · 派测试会话 + 审查子 agent
-
-- 新容器（只有推上 GitHub 的还在）。发现用户另一个 Claude 会话做了 data-002（数据可靠性），在分支 claude/data-safety-fixes、PR #1 等用户决定，本会话未动。
-- 按用户要求派出：①独立云端测试会话（session_01YKb66g8K9oZSgPWmGLoDih），只测试写报告，推到 claude/test-report-3；②审查子 agent 读代码找「标成完成但做得不好」的地方。
-- 审查报告存进 docs/审查报告-2026-12-28.md（复现脚本在 docs/review-repro-2026-12-28/）：29 条（严重 4、一般 12、轻微 13）。抽查属实：S1 回合结束用旧的 chat.plans 写回、会把已执行的计划冲回 pending（server/agent.ts）；S2 执行路由先查状态再读请求体，并发可重复执行、撤销快照被覆盖；G1 计划卡片 opLabel 仍显示路径（ai-004 只改了服务端）；G2 dataDir 整体拒读把笔记库也挡了，read_file / read_dir 读不了笔记。
-- 等测试报告到了合并去重，登记进 feature_list，再请用户决定修哪些。ai-004 / ai-005 / ai-007 的完成状态需按审查结论重新核实（G1、G10）。
-- 测试会话完成（提交 2dc761d，已合进开发分支）：docs/测试报告-2026-12-28-会话测试.md，基线全绿，61 项实测 56 过 / 2 部分 / 3 失败，无严重级；主要：超过 2000 篇列表停住（perf-004）、坏 config.json 被整份覆盖、快速捕获 Esc。
-- 两份报告合并去重后登记 fix-201～fix-210（not_started，等批准），perf-004 优先级提前；ai-004 / ai-005 / ai-007 按审查结论从 passing 改回 in_progress（G1、G10）。
-- 用户批准先修四个严重的（fix-201～fix-204）。完成：回合写回计划现读现写（S1）；执行路由同步化、同批重复执行被拒、全失败保持待审批、撤销可重试（S2、G5）；合并展开整组勾选（S3）；超过 4 万字的笔记不许整篇改写 / 合并（S4）；撤销删除用 store.restore、撤销修改用 store.writeRawAtomic（G4）。
-- 验证：`./init.sh` 全绿（707 + 四个基准 + E2E 42 步），另连跑 2 轮 E2E 全过。CI 待跑。注意：PR #1（data-002）也改了 server/agent-exec.ts，合并时可能有冲突。
-
 ### 会话 045 · 2026-12-23 · 数据可靠性（data-002）
 
 - 用户要求改进 study-note 的代码，没有指定做哪条。通读后端后先做会丢数据的问题，登记为 data-002；perf-004 等排期条目没动。
@@ -454,4 +443,31 @@
 - 验证：类型检查、709 个单元 / 接口测试、四个基准、构建全过；真实启动服务试过两种文件夹改名。本机没有浏览器，E2E 等 CI。
 - CI：run 51327138519（b897262）Ubuntu + Windows 全绿，两边都是 709 条测试 + E2E 42 步；data-002 标 passing。
 - 2026-12-28 合入 main（fix-201～fix-204）：agent-exec.ts 冲突按 main 的新写法解决，批次记录改用 `writeFileAtomic`；本节原为会话 044，和 main 撞号，改成 045。合入后类型检查、719 个单元 / 接口测试、四个基准、构建全过，E2E 等 CI。
+- 2026-12-28 第二次合入 main（fix-205～fix-210）：只有本日志和 feature_list.json 冲突，两边都保留；本节和 data-002 等条目改放到同类位置，不再追加在末尾。合入后类型检查、735 个单元 / 接口测试、四个基准、构建全过，E2E 等 CI。
 - 下一步：由用户决定是否合并。
+
+### 会话 044 · 2026-12-28 · 派测试会话 + 审查子 agent
+
+- 新容器（只有推上 GitHub 的还在）。发现用户另一个 Claude 会话做了 data-002（数据可靠性），在分支 claude/data-safety-fixes、PR #1 等用户决定，本会话未动。
+- 按用户要求派出：①独立云端测试会话（session_01YKb66g8K9oZSgPWmGLoDih），只测试写报告，推到 claude/test-report-3；②审查子 agent 读代码找「标成完成但做得不好」的地方。
+- 审查报告存进 docs/审查报告-2026-12-28.md（复现脚本在 docs/review-repro-2026-12-28/）：29 条（严重 4、一般 12、轻微 13）。抽查属实：S1 回合结束用旧的 chat.plans 写回、会把已执行的计划冲回 pending（server/agent.ts）；S2 执行路由先查状态再读请求体，并发可重复执行、撤销快照被覆盖；G1 计划卡片 opLabel 仍显示路径（ai-004 只改了服务端）；G2 dataDir 整体拒读把笔记库也挡了，read_file / read_dir 读不了笔记。
+- 等测试报告到了合并去重，登记进 feature_list，再请用户决定修哪些。ai-004 / ai-005 / ai-007 的完成状态需按审查结论重新核实（G1、G10）。
+- 测试会话完成（提交 2dc761d，已合进开发分支）：docs/测试报告-2026-12-28-会话测试.md，基线全绿，61 项实测 56 过 / 2 部分 / 3 失败，无严重级；主要：超过 2000 篇列表停住（perf-004）、坏 config.json 被整份覆盖、快速捕获 Esc。
+- 两份报告合并去重后登记 fix-201～fix-210（not_started，等批准），perf-004 优先级提前；ai-004 / ai-005 / ai-007 按审查结论从 passing 改回 in_progress（G1、G10）。
+- 用户批准先修四个严重的（fix-201～fix-204）。完成：回合写回计划现读现写（S1）；执行路由同步化、同批重复执行被拒、全失败保持待审批、撤销可重试（S2、G5）；合并展开整组勾选（S3）；超过 4 万字的笔记不许整篇改写 / 合并（S4）；撤销删除用 store.restore、撤销修改用 store.writeRawAtomic（G4）。
+- 验证：`./init.sh` 全绿（707 + 四个基准 + E2E 42 步），另连跑 2 轮 E2E 全过。CI run 52233767825（7e93931）两平台全绿，已并入 main。注意：PR #1（data-002）也改了 server/agent-exec.ts，合并时可能有冲突。
+- 用户让解决 PR #1 冲突：动手前发现 PR 分支已由用户的另一个会话合入 main 并解决冲突（9a5a174），GitHub 显示 mergeable / clean。核对：agent-exec.ts 里 fix-201～fix-204 的改动都在（AlreadyExecutedError、expandSkip、trashName + store.restore、writeRawAtomic、只留未还原条目），writeMeta 改用 data-002 的 writeFileAtomic，无冲突标记，feature_list.json 合法；在该分支本地跑 ./init.sh 全绿（719 个测试 + 四个基准 + E2E 42 步），CI 两次运行均 success。未往 PR 分支推任何东西；合并由用户在 GitHub 上决定。
+
+### 会话 · 2026-12-28 · 审查修复第二轮（fix-205～fix-210）
+
+- 目标：用户批准「接着修 fix-205 起」，分三批做，每批跑完整测试。
+- 第一批（01cbbd0）：fix-205 AI 读文件工具（生产布局下能读笔记库，挡住 config / chats / 钥匙目录）；fix-206 计划卡片（标题 + 路径小字、逐行差异、「改动前」不带文件头）、只改标题标签的整篇改写转成 set_meta。
+  - 注意：`plan-view.test.ts` 的 opLabel 期望由路径改成标题，这是 fix-206 的行为改动（审查 G9 要求卡片写笔记标题），不是放宽断言。
+- 第二批（2bbad77）：fix-207 自由规整（截断回 422、超时按输出上限放宽、标题写法、残留围栏、核对词边界、补回跳过代码块）；fix-208 拖入导入的文件头判断和服务端一致。
+- 第三批：fix-209 坏 config.json 先备份再写、启动和设置页提示；坏 templates.json 不挡没指定模板的新建；fix-210 一批小问题（快速捕获 Esc、回收站非法名 400、去「参数错误：」、标题区工具栏换行、过时的 propose_plan 说明和配方、合并改链跳过代码、清除 Key / 输出上限回默认、配方先确认存盘、帮助页签 aria、规整预览点遮罩先确认）。
+  - `agent-loop.test.ts` 原来锁住「第二条会冲突跳过」这句过时说明（审查 G11 指出），断言改成新说法。
+  - `secrets(-api).test.ts` 的整体比较补上 status 新加的两个字段。
+- 没做：审查报告里标「可疑」的 L8 / L9 / L13 登记为 fix-211（not_started），要先复现。
+- 验证：`LANG=C.UTF-8 ./init.sh` 全绿（723 测试、四个基准、E2E 43 步）；右栏开着 1440 宽的编辑页截图核对标题完整显示。
+- 风险：自由规整的截断识别依赖服务商返回 finish_reason / stop_reason；不返回的网关仍按正常结束处理（核对还会兜底查硬信息）。
+

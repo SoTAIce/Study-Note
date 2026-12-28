@@ -541,6 +541,20 @@
       "notes": "2026-11-15 做 perf-003 时测得：notes_fts 按 note_id 删除一行在 1 万篇时约 10ms（note_id 是 UNINDEXED 列，整表扫描）；reindexAll 对每个文件都调 indexFile，已有索引时每篇都会删一次。"
     },
     {
+      "id": "links-001",
+      "priority": 12.5,
+      "area": "editor",
+      "title": "代码块里的 [[ ]] 不当成双链",
+      "user_visible_behavior": "笔记里贴了 bash 的 `if [[ -f x ]]` 或 `a[[0]]` 这类代码，反链和「链接到」里不再出现假链接。",
+      "status": "not_started",
+      "verification": [
+        "parse.test.ts：围栏代码块和行内代码里的 [[ ]] 不算链接",
+        "改完 SCHEMA_VERSION 加一，旧索引自动重建"
+      ],
+      "evidence": [],
+      "notes": "2026-12-23 做 data-002 时发现：extractTags 会先去掉代码，extractLinks 不会。"
+    },
+    {
       "id": "ui-009",
       "priority": 12,
       "area": "ui",
@@ -1083,6 +1097,20 @@
       "notes": "2026-11-19 用户问更新后能不能用上子项目 / 连读时发现：start.ps1 只在 dist/index.html 不存在时构建，pull 之后仍是旧界面，需手动 pnpm build。 同日升级实测又见：旧服务还在跑时双击启动只提示「服务已在运行」，打开的仍是旧版；要能认出版本不同并提示先关掉旧的。 2026-11-19 用户实际碰上：pnpm build 后浏览器拿到新界面，但后台最小化窗口里还是旧服务，新建子项目时旧服务按旧规则（组名不能有 /）拒绝，报「分组名里不能有 / … 这些字符」。优先级提到 4。"
     },
     {
+      "id": "repo-004",
+      "priority": 21.5,
+      "area": "repo",
+      "title": "去掉写死的 paper-reader 配置路径",
+      "user_visible_behavior": "没有变化；代码里不再写死某台电脑的路径。",
+      "status": "not_started",
+      "verification": [
+        "server/ai.ts 不含本机绝对路径",
+        "已有的 AI 配置照常读取，未配置时提示去设置"
+      ],
+      "evidence": [],
+      "notes": "server/ai.ts 的 PAPER_READER_CONFIG 会从 D:\\work\\paper-reader 借 Key。动之前先问用户还要不要这个「借 Key」。"
+    },
+    {
       "id": "data-001",
       "priority": 5,
       "area": "store",
@@ -1099,6 +1127,25 @@
         "E2E 新增一步「外部编辑器写的文件头…原样保留」：外部写入 → 左栏标签读出块状 tags → 应用里编辑保存 → 文件里 aliases / 块状 tags / cssclass 都在；E2E 共 31 步"
       ],
       "notes": "2026-11-19 合并 main 前做「旧版 main → 新版」升级实测时发现，旧版 main 同样存在（不是这次引入的）：store.save() 用 serializeNote 整块重写文件头，只写认识的键；块状 tags 被解析成空，保存后变成 tags: []。笔记正文不受影响，历史版本里有保存前的一份。"
+    },
+    {
+      "id": "data-002",
+      "priority": 4.5,
+      "area": "data",
+      "title": "数据可靠性：备份不误删云端、挪动笔记不丢复习进度、断电不留半截数据",
+      "user_visible_behavior": "笔记或文件夹暂时读不出来时，云端备份原样保留并在备份状态里说明；在资源管理器里移动笔记、给文件夹改名后，应用里跟着更新，复习记录接得上；保存中途断电或关掉程序，索引、分组、备份清单、复习记录都不会坏。",
+      "status": "passing",
+      "verification": [
+        "单测覆盖：读不出来的文件 / 文件夹 / 整个笔记库、当天快照补齐、过期快照接着删、移动后 id 不变、索引整篇回退、真实 fs.watch 下文件夹改名、复习日志残行、原子写",
+        "./init.sh 全绿 + CI 两平台全绿（含 E2E）"
+      ],
+      "evidence": [
+        "2026-12-23 新增测试先在旧代码上跑，备份、索引、复习记录的 9 条全部失败（问题属实），改完全过",
+        "类型检查、709 个单元 / 接口测试、四个基准、构建全过；本机没有浏览器，E2E 等 CI",
+        "GitHub Actions run 51327138519（提交 b897262）Ubuntu + Windows 全绿：两边都是 709 条测试 + E2E 42 步；未并入 main，等用户决定",
+        "真实启动服务：运行中给文件夹改名、关掉后再移动文件夹，/api/notes 都是新路径、同一个 id"
+      ],
+      "notes": "代价：首次建库（或点「重建索引」）1 万篇约从 2.3 秒变成 3.4 秒，因为每篇单独一个 SAVEPOINT；平时启动不变（约 0.2 秒）。旧版本里移动过、id 已经带上后缀的笔记，点一次左栏「重建索引」恢复原 id。"
     },
     {
       "id": "read-003",
@@ -1322,7 +1369,7 @@
       "area": "fix",
       "title": "【严重】AI 计划的状态与执行可靠：已执行的计划不被冲回待审批；同一计划不能执行两次；撤销 / 执行部分失败如实标记",
       "user_visible_behavior": "AI 还在回答时执行上一张卡片，回答结束后那张仍是「已执行」；连点两次执行只会执行一次；撤销有跳过时能重试，执行有冲突跳过时卡片和接口都明确标出。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖复现场景",
         "E2E 覆盖界面部分",
@@ -1331,7 +1378,8 @@
       "evidence": [
         "2026-12-28 server/agent.ts 回合交计划时现读计划列表再追加（S1）；api.ts 执行路由先 await readJson 再同步「查状态 → executePlan → patchChat」（S2），全部失败时计划保持 pending 并回 ok:false / partial / counts（G5、AG-4）；撤销有跳过时保持 executed；agent-exec.ts 同一批已有成功记录时抛 AlreadyExecutedError、一条没成不留批次、撤销后只留下没还原的条目（重试不重复还原）",
         "测试：plan-safety.test.ts 4 条（S1 回合中执行上一张卡片后仍为 executed 且结果在；S2 第二次执行被拒且仍能撤销；G5 全冲突不留批次、部分撤销只留剩余；接口并发两次执行只有一次 200、全冲突回 ok:false 并保持 pending、有跳过的撤销保持 executed）",
-        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
+        "GitHub Actions run 52233767825（提交 7e93931）Ubuntu + Windows 全绿：两边日志都有 707 条测试全过（含 plan-safety 新测试）和 E2E 42 步；已并入 main"
       ],
       "notes": "docs/审查报告-2026-12-28.md S1（server/agent.ts 回合结束用旧 chat.plans 写回）、S2（server/api.ts 执行路由先查状态再 await readJson，并发可重复执行，第二次覆盖撤销快照）、G5（撤销有跳过也标 undone、全失败也标 executed）、L12 / docs/测试报告-2026-12-28-会话测试.md 4.5 AG-4（部分冲突仍 ok:true）。抽查属实。 用户 2026-12-28 批准先修这四个。"
     },
@@ -1341,7 +1389,7 @@
       "area": "fix",
       "title": "【严重】合并展开出的几条动作要么一起执行、要么一起跳过",
       "user_visible_behavior": "计划卡片里合并展开的「新建 / 来源进回收站 / 改双链」作为一组勾选，不能只跳过新建而照样删掉来源。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖复现场景",
         "E2E 覆盖界面部分",
@@ -1350,7 +1398,8 @@
       "evidence": [
         "2026-12-28 expandMerge 给展开的动作打同一个 bundle，coalesce 保留；agent-exec expandSkip 跳过任意一条就整组跳过；前端 toggleSkipped 整组切换，卡片每行标明「属于同一次合并」",
         "测试：plan-safety.test.ts 1 条（只跳过新建 → 整组跳过、来源不删、双链不改）、plan-view.test.ts 1 条；E2E 合并那一步加检查（取消新建整组取消、执行按钮不可点、勾回整组勾回）",
-        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
+        "GitHub Actions run 52233767825（提交 7e93931）Ubuntu + Windows 全绿：两边日志都有 707 条测试全过（含 plan-safety 新测试）和 E2E 42 步；已并入 main"
       ],
       "notes": "docs/审查报告-2026-12-28.md S3（PlanCard 可单独跳过 merge 的 create，来源照删、双链指向不存在的笔记）。 用户 2026-12-28 批准先修这四个。"
     },
@@ -1360,7 +1409,7 @@
       "area": "fix",
       "title": "【严重】长笔记被截断时，不允许按截断内容整篇改写或合并",
       "user_visible_behavior": "AI 读到的笔记被截断（超过 4 万字）时，它提的整篇改写 / 合并在计划阶段被拒并说明原因，只能用局部修改。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖复现场景",
         "E2E 覆盖界面部分",
@@ -1369,7 +1418,8 @@
       "evidence": [
         "2026-12-28 agent-plan.ts 导出 MAX_NOTE_BODY（4 万字，agent-tools 共用），超过的笔记 rewrite / 作为 merge 来源被拒并说明只能 edit；read_note 截断提示同步写明",
         "测试：plan-safety.test.ts 2 条",
-        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
+        "GitHub Actions run 52233767825（提交 7e93931）Ubuntu + Windows 全绿：两边日志都有 707 条测试全过（含 plan-safety 新测试）和 E2E 42 步；已并入 main"
       ],
       "notes": "docs/审查报告-2026-12-28.md S4（read_note 超 4 万字截断，rewrite / merge 不拦）。 用户 2026-12-28 批准先修这四个。"
     },
@@ -1379,7 +1429,7 @@
       "area": "fix",
       "title": "撤销「移入回收站」走 store.ts 原子写，并清掉回收站里那份",
       "user_visible_behavior": "撤销删除后笔记回到原处，回收站里不再多一份；写回不会写到一半。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "单测 / 接口测试覆盖复现场景",
         "E2E 覆盖界面部分",
@@ -1388,7 +1438,8 @@
       "evidence": [
         "2026-12-28 agent-exec 执行 trash 时记下回收站条目名，撤销用 store.restore 原样搬回（回收站不留副本），条目已被清掉时退回快照；撤销修改用新增的 store.writeRawAtomic（越界校验 + 原子写）",
         "测试：plan-safety.test.ts 2 条（撤销 trash 与 edit 逐字还原、回收站清零、无临时文件；回收站已清空时用快照写回）",
-        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过"
+        "LANG=C.UTF-8 ./init.sh 全绿：707 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
+        "GitHub Actions run 52233767825（提交 7e93931）Ubuntu + Windows 全绿：两边日志都有 707 条测试全过（含 plan-safety 新测试）和 E2E 42 步；已并入 main"
       ],
       "notes": "docs/审查报告-2026-12-28.md G4（agent-exec.ts 撤销 trash 直接 fs.writeFileSync，违反硬性约束 2）。 用户 2026-12-28 批准先修这四个。"
     },
@@ -1398,12 +1449,18 @@
       "area": "fix",
       "title": "AI 读文件工具能读笔记库，同时挡住数据目录里的 config / 会话 / 历史和钥匙目录",
       "user_visible_behavior": "AI 对话里 read_file / read_dir 能读笔记库里的文件和附件；data 下的 config.json、chats、.history 以及 %APPDATA%\\StudyNotes 仍然读不到。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
+        "单测 / 接口测试覆盖",
+        "界面部分进 E2E",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "docs/审查报告-2026-12-28.md G2（dataDir 整体拒读把 data/notes 也挡了，生产布局下 read_file / read_dir 读笔记永远失败）、G12（钥匙目录没挡）、L6（过时注释）。抽查属实。"
+      "evidence": [
+        "2026-12-28 agent-tools.ts：禁读规则改成 DenyRule（denied：数据目录、钥匙目录 secretDir()；allowed：笔记库 notesRoot），read_file / read_dir 共用；笔记库在 data 里面也能读，config.json、chats、钥匙目录即使白名单写了根目录也读不到；删掉过时的「明文」注释（G2、G12、L6）",
+        "测试：agent-read-guard.test.ts（生产布局：读笔记 / 列附件成功；config.json、chats、钥匙目录被拒，白名单放开根目录也拒）",
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md G2（dataDir 整体拒读把 data/notes 也挡了，生产布局下 read_file / read_dir 读笔记永远失败）、G12（钥匙目录没挡）、L6（过时注释）。抽查属实。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
     {
       "id": "fix-206",
@@ -1411,12 +1468,18 @@
       "area": "fix",
       "title": "计划卡片看得清：显示笔记标题、逐行差异、改动前不渲染文件头；只改标题标签的改写不被丢",
       "user_visible_behavior": "卡片每行显示笔记标题；展开看到逐行差异；只改标题 / 标签的整篇改写也会生效。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
+        "单测 / 接口测试覆盖",
+        "界面部分进 E2E",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "docs/审查报告-2026-12-28.md G1（ai-004 标称卡片显示标题，plan-view.ts opLabel 仍显示路径——抽查属实）、G9（无差异视图、改动前把文件头当正文）、G3（rewrite 正文不变只改标题标签被静默丢）。"
+      "evidence": [
+        "2026-12-28 PlanCard：每条写笔记标题、路径小字；展开后「逐行差异」（DiffView，折叠到改动附近 3 行，trash 不显示）；「改动前」用 bodyOfRaw 去掉文件头（G9）；agent-plan.ts 整篇改写正文不变、只改标题 / 标签 / 分组时转成 set_meta（G3，以前标题标签被丢）。冲突显眼程度（AG-4）在 fix-201 已回 counts、卡片显示「冲突跳过」",
+        "测试：plan-view.test.ts opLabel 改为期望标题（ai-004 时期望路径，这是本条的行为改动，不是放宽）+ 路径兜底 + bodyOfRaw（BOM / CRLF）；review-fixes.test.ts G3；E2E ai-001 那步加查标题、路径小字、差异里的新增行、改动前没有文件头",
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md G1（ai-004 标称卡片显示标题，plan-view.ts opLabel 仍显示路径——抽查属实）、G9（无差异视图、改动前把文件头当正文）、G3（rewrite 正文不变只改标题标签被静默丢）。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
     {
       "id": "fix-207",
@@ -1424,12 +1487,18 @@
       "area": "fix",
       "title": "自由规整：识别输出被截断；标题清洗补全（「一、背景」「**背景**」「背景 说明」）；去掉残留围栏；核对按词边界",
       "user_visible_behavior": "自由规整被截断时提示而不是把半截当整篇；更多写法的小节标题能改回模板名；核对不会因为 1200 里含 12 就漏报。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
+        "单测 / 接口测试覆盖",
+        "界面部分进 E2E",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "docs/审查报告-2026-12-28.md G6、G7、L2、L3、L4。"
+      "evidence": [
+        "2026-12-28 ai.ts streamAi 读 finish_reason，ai-runtime.ts 把 Anthropic / Gemini 的 finishReason 带出来（onFinish）；arrange.ts 自由模式被截断回 422 ARRANGE_TRUNCATED（G6）；超时按 aiTimeoutMs(maxTokens) 放宽；normalizeFreeHeadings 认「一、」「（二）」「第三节」「**背景**」「背景 说明」、~~~ 围栏（G7）；cleanFreeReply 围栏后跟话不留孤立 ```（L2）；coverage 数字 / 术语按词边界（L3）；restoreMissing 跳过代码块里的 # （L4）",
+        "测试：arrange-api.test.ts 截断 422 不写盘；arrange.test.ts 标题写法、围栏；coverage.test.ts 词边界、补回跳过代码块；review-fixes.test.ts aiTimeoutMs",
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md G6、G7、L2、L3、L4。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
     {
       "id": "fix-208",
@@ -1437,12 +1506,18 @@
       "area": "fix",
       "title": "拖入导入：前端预览和服务端对文件头的判断一致（Obsidian 顶格列表写法）",
       "user_visible_behavior": "导入 Obsidian 写的 .md（tags: 下面是顶格 - a）时，确认框预填的标题是文件自带的标题。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
+        "单测 / 接口测试覆盖",
+        "界面部分进 E2E",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "docs/审查报告-2026-12-28.md G8（v5.ts 复现）。"
+      "evidence": [
+        "2026-12-28 web/src/lib/md-import.ts 的文件头判断改成和 server/parse.ts looksLikeFrontmatter 逐条一致（顶格 `- a` 列表、至少一个键）（G8）",
+        "测试：review-fixes.test.ts 用 6 种样本（Obsidian、CRLF+BOM、带引号、值里有冒号、不像文件头的块、只有分隔线）比较前端预览和服务端 previewImport 的标题和正文是否带 ---，全一致；Obsidian 样本标题 = 文件头 title、保留键 tags / aliases",
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+      ],
+      "notes": "docs/审查报告-2026-12-28.md G8（v5.ts 复现）。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
     {
       "id": "fix-209",
@@ -1450,12 +1525,18 @@
       "area": "fix",
       "title": "配置文件损坏时不悄悄覆盖：config.json 先备份并提示；templates.json 坏时新建笔记退回不用模板",
       "user_visible_behavior": "config.json 损坏时设置页和启动日志明确提示、保存前自动备份原文件，其他设置不会悄悄丢；templates.json 损坏时照样能新建笔记，并提示模板文件坏了。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
+        "单测 / 接口测试覆盖",
+        "界面部分进 E2E",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "docs/测试报告-2026-12-28-会话测试.md 4.2 CFG-1（坏 config.json 被当空配置，下次保存整份覆盖）、4.4 P-2（坏 templates.json 时不带模板的新建 500）。"
+      "evidence": [
+        "2026-12-28 config.ts：configCorrupt / configBackups；写盘前坏文件改名备份 config.json.bad-<时间>；main.ts 启动警告；secretStatus 带 configCorrupt / configBackups，SecretNotice 提示。templates.ts resolveNewNoteTemplate 没指定模板时 templates.json 坏了当不用模板；App 读不到模板弹提示",
+        "测试：review-fixes.test.ts（坏 config：读为空、报损坏、保存前备份原文、之后报有备份、再保存不重复备份；坏 templates：未指定模板返回 null、指定了仍报错）；secrets(-api).test.ts 的 status 期望补上两个新字段",
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+      ],
+      "notes": "docs/测试报告-2026-12-28-会话测试.md 4.2 CFG-1（坏 config.json 被当空配置，下次保存整份覆盖）、4.4 P-2（坏 templates.json 时不带模板的新建 500）。 用户 2026-12-28 批准接着修 fix-205 起。"
     },
     {
       "id": "fix-210",
@@ -1463,59 +1544,34 @@
       "area": "fix",
       "title": "小问题一批：快速捕获 Esc、回收站非法名 400、错误提示去技术前缀、标题框偏窄、计划工具过时说明、配方自相矛盾、清空 Key、规整结果误关、帮助面板 aria 等",
       "user_visible_behavior": "这些小毛病都修掉。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
-        "待用户批准"
-      ],
-      "evidence": [],
-      "notes": "docs/测试报告-2026-12-28-会话测试.md 4.3 Q-3、4.5（T-1、G-4、标题框）；docs/审查报告-2026-12-28.md G11、L1、L5、L7、L8、L9、L10、L11、L13。"
-    },
-    {
-      "id": "data-002",
-      "priority": 4.5,
-      "area": "data",
-      "title": "数据可靠性：备份不误删云端、挪动笔记不丢复习进度、断电不留半截数据",
-      "user_visible_behavior": "笔记或文件夹暂时读不出来时，云端备份原样保留并在备份状态里说明；在资源管理器里移动笔记、给文件夹改名后，应用里跟着更新，复习记录接得上；保存中途断电或关掉程序，索引、分组、备份清单、复习记录都不会坏。",
-      "status": "passing",
-      "verification": [
-        "单测覆盖：读不出来的文件 / 文件夹 / 整个笔记库、当天快照补齐、过期快照接着删、移动后 id 不变、索引整篇回退、真实 fs.watch 下文件夹改名、复习日志残行、原子写",
-        "./init.sh 全绿 + CI 两平台全绿（含 E2E）"
+        "单测 / 接口测试覆盖",
+        "界面部分进 E2E",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
       "evidence": [
-        "2026-12-23 新增测试先在旧代码上跑，备份、索引、复习记录的 9 条全部失败（问题属实），改完全过",
-        "类型检查、709 个单元 / 接口测试、四个基准、构建全过；本机没有浏览器，E2E 等 CI",
-        "GitHub Actions run 51327138519（提交 b897262）Ubuntu + Windows 全绿：两边都是 709 条测试 + E2E 42 步；未并入 main，等用户决定",
-        "真实启动服务：运行中给文件夹改名、关掉后再移动文件夹，/api/notes 都是新路径、同一个 id"
+        "2026-12-28：CaptureModal 容器上 Esc（Q-3）；回收站还原非法名 / 不存在回 400（T-1）；api.errorMessage 去「参数错误：」（G-4）；编辑页标题区工具栏可换行（右栏开着 1440 宽时标题 673px 不截断，截图核对）；propose_plan 说明和配方去掉过时 / 自相矛盾的说法（G11）；合并改双链跳过代码（L1）；服务商「清除 Key」+ maxTokens 清空回默认（L5）；右栏配方先确认存盘成功（L7）；HelpPanel tab/tabpanel aria（L10）；规整预览有结果时点遮罩先确认（L11，用应用内确认框）。审查报告标「可疑」的 L8 / L9 / L13 本条没做，挪到新条目 fix-211",
+        "测试：review-fixes.test.ts L1、G11、errorMessage、清除 Key / maxTokens；agent-loop.test.ts 原来锁住过时说明的断言改成新说法；ai-recipes.test.ts 补标签配方要求一条 edit、不再出现 set_meta；E2E 新步骤「小问题修复（fix-210）」：快速捕获点标题后 Esc 关闭、回收站非法名 400",
+        "LANG=C.UTF-8 ./init.sh 全绿：723 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
       ],
-      "notes": "代价：首次建库（或点「重建索引」）1 万篇约从 2.3 秒变成 3.4 秒，因为每篇单独一个 SAVEPOINT；平时启动不变（约 0.2 秒）。旧版本里移动过、id 已经带上后缀的笔记，点一次左栏「重建索引」恢复原 id。"
+      "notes": "docs/测试报告-2026-12-28-会话测试.md 4.3 Q-3、4.5（T-1、G-4、标题框）；docs/审查报告-2026-12-28.md G11、L1、L5、L7、L8、L9、L10、L11、L13。 用户 2026-12-28 批准接着修 fix-205 起。 2026-12-28：L8 / L9 / L13（审查报告标「可疑」）挪到 fix-211。"
     },
     {
-      "id": "links-001",
-      "priority": 12.5,
-      "area": "editor",
-      "title": "代码块里的 [[ ]] 不当成双链",
-      "user_visible_behavior": "笔记里贴了 bash 的 `if [[ -f x ]]` 或 `a[[0]]` 这类代码，反链和「链接到」里不再出现假链接。",
-      "status": "not_started",
+      "area": "fix",
       "verification": [
-        "parse.test.ts：围栏代码块和行内代码里的 [[ ]] 不算链接",
-        "改完 SCHEMA_VERSION 加一，旧索引自动重建"
+        "单测 / 接口测试覆盖",
+        "界面部分进 E2E",
+        "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "2026-12-23 做 data-002 时发现：extractTags 会先去掉代码，extractLinks 不会。"
-    },
-    {
-      "id": "repo-004",
-      "priority": 21.5,
-      "area": "repo",
-      "title": "去掉写死的 paper-reader 配置路径",
-      "user_visible_behavior": "没有变化；代码里不再写死某台电脑的路径。",
+      "id": "fix-211",
+      "title": "审查报告里标「可疑」的三条：对话上下文预算、阅读位置淘汰顺序、合并不改别名双链",
       "status": "not_started",
-      "verification": [
-        "server/ai.ts 不含本机绝对路径",
-        "已有的 AI 配置照常读取，未配置时提示去设置"
-      ],
+      "priority": 6.11,
+      "description": "L8：上下文压缩不计入 assistant 工具调用参数，被拒的大计划一直留在上下文里，聊天历史也不封顶（server/agent.ts）。L9：阅读位置表用对象存，全数字的 id 是整数键会排在最前、先被淘汰（web/src/lib/reading.ts rememberPosition）。L13：merge 只改 [[标题]]，不改通过 aliases 指过去的双链（server/agent-plan.ts）。三条都要先复现确认。",
+      "user_visible_behavior": "长对话不会因为被拒的大计划越来越慢 / 超上下文；读到的位置不会因为笔记 id 是纯数字被提前忘掉；合并笔记后用别名写的双链也指向新笔记。",
       "evidence": [],
-      "notes": "server/ai.ts 的 PAPER_READER_CONFIG 会从 D:\\work\\paper-reader 借 Key。动之前先问用户还要不要这个「借 Key」。"
+      "notes": "来自 docs/审查报告-2026-12-28.md L8、L9、L13（可疑，需要先验证）。从 fix-210 拆出。"
     }
   ]
 }

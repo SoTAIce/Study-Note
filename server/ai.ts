@@ -153,14 +153,27 @@ function extractDelta(payload: Payload): string {
 /** 网关卡住时不要挂到 undici 默认的 300s。 */
 const AI_TIMEOUT_MS = 120_000;
 
+/**
+ * 超时按输出上限放宽（fix-207）：整篇改写类要输出上万 token，慢模型 120 秒写不完。
+ * 大约按每秒 50 token 估，至少 120 秒，最多 15 分钟。
+ */
+export function aiTimeoutMs(maxTokens: number): number {
+  return Math.min(15 * 60_000, Math.max(AI_TIMEOUT_MS, Math.round(maxTokens * 20)));
+}
+
+/** 生成结束的原因：stop 正常写完；length 被输出上限截断（fix-207） */
+export type FinishReason = "stop" | "length";
+
 /** 逐块产出正文增量；中途断开会抛出带 partial 的错误，已产出的内容不丢。 */
 export async function* streamAi(
   cfg: AiConfig,
   messages: ChatMessage[],
   fetchImpl: typeof fetch = fetch,
   outerSignal?: AbortSignal,
+  onFinish?: (reason: FinishReason) => void,
 ): AsyncGenerator<string> {
-  const timeout = AbortSignal.timeout(AI_TIMEOUT_MS);
+  const timeoutMs = aiTimeoutMs(cfg.maxTokens);
+  const timeout = AbortSignal.timeout(timeoutMs);
   const signal = outerSignal ? AbortSignal.any([outerSignal, timeout]) : timeout;
   // 网关偶发 RST 会只丢一个 "fetch failed"，先自动重试一次再报错（此时还没读到任何字节）
   const res = await fetchWithRetry(fetchImpl, `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
@@ -191,6 +204,7 @@ export async function* streamAi(
   const decoder = new TextDecoder();
   let buffer = "";
   let partial = "";
+  let finishReason: FinishReason = "stop";
   try {
     for (;;) {
       const { value, done } = await reader.read();
@@ -210,6 +224,8 @@ export async function* streamAi(
         } catch {
           continue;
         }
+        const reason = (pickChoices(payload)[0] as Payload | undefined)?.finish_reason;
+        if (reason === "length") finishReason = "length";
         const delta = extractDelta(payload);
         if (delta) {
           partial += delta;
@@ -219,7 +235,7 @@ export async function* streamAi(
     }
   } catch (err) {
     if (signal.aborted) {
-      const cancelled = new Error(outerSignal?.aborted ? "生成已取消" : "生成超时（120s）") as Error & {
+      const cancelled = new Error(outerSignal?.aborted ? "生成已取消" : `生成超时（${Math.round(timeoutMs / 1000)}s）`) as Error & {
         partial?: string;
         code?: string;
       };
@@ -231,6 +247,7 @@ export async function* streamAi(
     wrapped.partial = partial;
     throw wrapped;
   }
+  onFinish?.(finishReason);
   if (!partial.trim()) throw new AiEmptyError();
 }
 

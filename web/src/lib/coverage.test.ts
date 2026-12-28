@@ -77,3 +77,16 @@ test("restoreMissing：含缺失内容的原文段落（去重、按顺序）补
   assert.equal(noOther, "## 背景\n\n短\n\n## 其他\n\n答案是 42\n");
   assert.equal(restoreMissing("不变\n", []), "不变\n");
 });
+
+test("checkCoverage（fix-207）：数字和英文术语按词边界核对：12 不算在 1200 里、map 不算在 mapping 里", () => {
+  const original = "超时 12 秒，用 map 存。";
+  const missing = checkCoverage(original, "超时 1200 秒，用 mapping 存。").map((item) => item.text);
+  assert.deepEqual(missing.sort(), ["12", "map"].sort());
+  assert.deepEqual(checkCoverage(original, "超时 12 秒（map）。"), []);
+});
+
+test("restoreMissing（fix-207）：找「其他」小节的结尾时跳过代码块里的 # 注释", () => {
+  const body = "## 其他\n\n```py\n# 这是注释不是标题\nx = 1\n```\n\n## 附录\n\n尾";
+  const out = restoreMissing(body, [{ kind: "number", text: "42", source: "答案 42", at: 0 }]);
+  assert.ok(out.indexOf("答案 42") < out.indexOf("## 附录") && out.indexOf("答案 42") > out.indexOf("x = 1"), out);
+});

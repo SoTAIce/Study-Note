@@ -52,6 +52,26 @@ function unquote(value: string): string {
 }
 
 /**
+ * 和服务端 server/parse.ts 的 looksLikeFrontmatter 逐条一致（fix-208）：空行、缩进的续行、`- ` / `-- ` 开头的列表项
+ * （Obsidian 写的 `tags:` 下面顶格的 `- a`）都算；其余每行都得是 `key: value`，且至少有一个键。
+ * 以前这里不认顶格的 `- a`，把整个文件头当成正文，预填的标题会覆盖文件自带的标题。
+ */
+function looksLikeFrontmatter(lines: string[]): boolean {
+  let keys = 0;
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) continue;
+    if (/^[ \t]+\S/.test(rawLine)) continue;
+    if (/^-{1,2}\s/.test(line.trimStart())) continue;
+    const idx = line.indexOf(":");
+    if (idx <= 0) return false;
+    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(line.slice(0, idx).trim())) return false;
+    keys += 1;
+  }
+  return keys > 0;
+}
+
+/**
  * 预览：标题（文件头 title → 第一个 # 标题 → 文件名）、正文、文件头里会原样保留的键。
  * 文件头只认「每行都是 key: value 或缩进的续行」的块，和服务端一致；不像的整段算正文。
  */
@@ -59,7 +79,7 @@ export function previewMarkdown(fileName: string, content: string): { title: str
   const text = content.replace(/\r\n?/g, "\n");
   const match = FRONTMATTER_RE.exec(text);
   const lines = match ? match[1].split("\n") : [];
-  const looksLike = match !== null && lines.every((line) => !line.trim() || /^[A-Za-z_][\w-]*\s*:/.test(line) || /^\s+/.test(line) || /^#/.test(line));
+  const looksLike = match !== null && looksLikeFrontmatter(lines);
   const body = looksLike && match ? text.slice(match[0].length).replace(/^\n/, "") : text.replace(/^﻿/, "");
   const keys = looksLike ? lines.map((line) => /^([A-Za-z_][\w-]*)\s*:/.exec(line)?.[1]).filter((key): key is string => Boolean(key)) : [];
   const titleLine = looksLike ? lines.find((line) => /^title\s*:/.test(line)) : undefined;

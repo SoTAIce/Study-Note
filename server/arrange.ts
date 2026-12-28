@@ -88,8 +88,10 @@ export async function arrangeNote(input: ArrangeInput): Promise<ArrangeResult & 
   const messages = free ? freeArrangeMessages(template, note.body, note.title) : arrangeMessages(template, blocks, note.title);
 
   let reply = "";
+  // 在回调里被改写，类型要写宽，免得 TS 把它收窄成 "stop"
+  let finish = "stop" as "stop" | "length";
   try {
-    for await (const delta of streamActiveAi(callCfg, messages, input.fetchImpl, input.signal)) {
+    for await (const delta of streamActiveAi(callCfg, messages, input.fetchImpl, input.signal, (reason) => (finish = reason))) {
       reply += delta;
     }
   } catch (err) {
@@ -102,6 +104,14 @@ export async function arrangeNote(input: ArrangeInput): Promise<ArrangeResult & 
   const callId = input.record ? input.record(callCfg.model, reply) : null;
 
   if (free) {
+    // fix-207：输出被截断时半截正文不能当整篇返回（核对只查硬信息，普通段落少了查不出来）
+    if (finish === "length") {
+      throw new ArrangeHttpError(
+        422,
+        "ARRANGE_TRUNCATED",
+        `模型的输出超过了单次最多输出（${callCfg.maxTokens}）被截断，正文没有改动。可以在 AI 服务商设置里调大「单次最多输出」，或者改用严格模式`,
+      );
+    }
     let body: string;
     try {
       body = normalizeFreeHeadings(cleanFreeReply(reply), template);

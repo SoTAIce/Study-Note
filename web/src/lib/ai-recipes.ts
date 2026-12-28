@@ -59,7 +59,7 @@ export function recipePrompt(id: RecipeId, target: RecipeTarget = {}): string {
     "1. read_note 读全文；list_tags 看已有标签；",
     "2. get_links 看它的反链，以及别的笔记里提到它的标题却没加链接的地方；",
     "3. 它正文里提到的概念，用 search_notes 查有没有对应的笔记。",
-    "然后提计划：这一篇用 set_meta 补标签（沿用已有的），用 edit 把提到的概念改成 [[双链]]；别的笔记里没加链接的提及，也用 edit 改成指向它的 [[双链]]。",
+    "然后提计划：这一篇写成一条 edit——edits 把提到的概念改成 [[双链]]，tags 给补好的完整标签列表（沿用已有的）；别的笔记里没加链接的提及，也各用一条 edit 改成指向它的 [[双链]]。",
     "只做这两件事，不要改写正文的其他内容。",
   ].join("\n");
 }

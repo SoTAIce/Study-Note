@@ -39,9 +39,48 @@ export function readConfig(dataDir: string): ConfigFile {
   return openTree(readRawConfig(dataDir)) as ConfigFile;
 }
 
+/** config.json 在但不是合法的 JSON 对象（fix-209） */
+export function configCorrupt(dataDir: string): boolean {
+  const file = configPath(dataDir);
+  if (!fs.existsSync(file)) return false;
+  try {
+    const raw: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    return !(raw && typeof raw === "object" && !Array.isArray(raw));
+  } catch {
+    return true;
+  }
+}
+
+/** 以前损坏时备份下来的 config.json.bad-* （新的在前） */
+export function configBackups(dataDir: string): string[] {
+  if (!fs.existsSync(dataDir)) return [];
+  return fs
+    .readdirSync(dataDir)
+    .filter((name) => /^config\.json\.bad-\d{8}-\d{6}(-\d+)?$/.test(name))
+    .sort()
+    .reverse();
+}
+
+/**
+ * 损坏的 config.json 先改名备份再写新的（fix-209）：以前读到坏文件当空配置，下一次保存整份覆盖，
+ * 别的服务商、备份设置就悄悄没了。备份名 config.json.bad-YYYYMMDD-HHMMSS，同一秒撞名加序号。
+ */
+function backupCorruptConfig(dataDir: string): string | null {
+  if (!configCorrupt(dataDir)) return null;
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  let name = `config.json.bad-${stamp}`;
+  for (let n = 2; fs.existsSync(path.join(dataDir, name)); n += 1) name = `config.json.bad-${stamp}-${n}`;
+  fs.renameSync(configPath(dataDir), path.join(dataDir, name));
+  console.warn(`config.json 不是合法的 JSON，已备份为 ${name}，之后保存的设置写进新的 config.json`);
+  return name;
+}
+
 /** 原子写：先写临时文件再改名，写到一半断电也不会把文件写坏 */
 function writeRawConfig(dataDir: string, value: ConfigFile): void {
   fs.mkdirSync(dataDir, { recursive: true });
+  backupCorruptConfig(dataDir);
   const file = configPath(dataDir);
   const tmp = `${file}.tmp-${randomUUID().slice(0, 8)}`;
   fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -69,9 +108,23 @@ export function migrateSecrets(dataDir: string): number {
 }
 
 /** 给设置页看：钥匙在哪、有几处已保存的密钥解不开 */
-export function secretStatus(dataDir: string): { keyPath: string; keyExists: boolean; unreadable: number } {
+export function secretStatus(dataDir: string): {
+  keyPath: string;
+  keyExists: boolean;
+  unreadable: number;
+  /** fix-209：config.json 现在是坏的（设置按默认处理，保存时会先备份） */
+  configCorrupt: boolean;
+  /** fix-209：以前损坏时备份下来的文件名（新的在前），里面可能有旧设置 */
+  configBackups: string[];
+} {
   const keyPath = secretKeyPath();
-  return { keyPath, keyExists: fs.existsSync(keyPath), unreadable: auditTree(readRawConfig(dataDir)).unreadable };
+  return {
+    keyPath,
+    keyExists: fs.existsSync(keyPath),
+    unreadable: auditTree(readRawConfig(dataDir)).unreadable,
+    configCorrupt: configCorrupt(dataDir),
+    configBackups: configBackups(dataDir),
+  };
 }
 
 /** 取某个配置段（不是对象就当不存在）。 */

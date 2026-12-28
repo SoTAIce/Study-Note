@@ -792,7 +792,15 @@ export function createApi(deps: ApiDeps) {
       }
 
       if (route[0] === "trash" && route.length === 3 && route[2] === "restore" && method === "POST") {
-        const restored = store.restore(route[1]);
+        let restored;
+        try {
+          restored = store.restore(route[1]);
+        } catch (err) {
+          // fix-210：非法条目名 / 回收站里没有：是请求的问题，回 400 而不是 500
+          const message = (err as Error).message;
+          if (/^(非法的回收站条目名|回收站里没有)/.test(message)) throw new HttpError(400, message);
+          throw err;
+        }
         reindex(restored.relPath);
         sendJson(res, 200, { ok: true, relPath: restored.relPath });
         return true;
@@ -1144,6 +1152,8 @@ export function createApi(deps: ApiDeps) {
           saveProviders(dataDir, {
             activeId: typeof payload.activeId === "string" ? payload.activeId : undefined,
             items: Array.isArray(payload.items) ? (payload.items as never[]) : undefined,
+            // fix-210：设置里点「清除 Key」的服务商
+            clearApiKeys: Array.isArray(payload.clearApiKeys) ? payload.clearApiKeys.map(String) : undefined,
           });
           sendJson(res, 200, maskProviders(providersOf()));
           return true;
