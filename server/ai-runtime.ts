@@ -6,7 +6,7 @@
  * - 没保存过服务商时，loadProviders 会把旧的 AI 网关配置当成一个服务商（「沿用原有 AI 配置」），老用户不用重配；
  * - OpenAI 兼容的服务商继续走 streamAi（带网络重试、中途断开保留已生成的部分）；Anthropic / Gemini 走各自的适配器。
  */
-import { AiEmptyError, DEFAULT_AI, streamAi, type AiConfig, type ChatMessage } from "./ai.ts";
+import { AiEmptyError, DEFAULT_AI, streamAi, type AiConfig, type ChatMessage, type FinishReason } from "./ai.ts";
 import { loadProviders, runtimeOf, streamTurn } from "./providers/index.ts";
 import type { Msg, ProviderKind } from "./providers/types.ts";
 
@@ -38,9 +38,11 @@ export async function* streamActiveAi(
   messages: ChatMessage[],
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
+  /** 生成结束时告诉调用方是正常写完还是被输出上限截断（fix-207） */
+  onFinish?: (reason: FinishReason) => void,
 ): AsyncGenerator<string> {
   if (cfg.kind === "openai") {
-    yield* streamAi(cfg, messages, fetchImpl, signal);
+    yield* streamAi(cfg, messages, fetchImpl, signal, onFinish);
     return;
   }
   const system = messages.filter((msg) => msg.role === "system").map((msg) => msg.content).join("\n\n");
@@ -55,6 +57,8 @@ export async function* streamActiveAi(
     if (event.type === "text" && event.delta) {
       produced = true;
       yield event.delta;
+    } else if (event.type === "done") {
+      onFinish?.(event.turn.finishReason === "length" ? "length" : "stop");
     }
   }
   if (!produced) throw new AiEmptyError();

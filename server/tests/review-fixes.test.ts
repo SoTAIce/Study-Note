@@ -47,3 +47,36 @@ describe("fix-206：计划", () => {
     }
   });
 });
+
+describe("fix-208：拖入导入的预览和服务端对文件头的判断一致", () => {
+  test("Obsidian 顶格列表、CRLF + BOM、带引号、值里有冒号、不像文件头的 --- 块：前端预览和服务端的标题、正文是否带文件头一致", async () => {
+    const { previewMarkdown } = await import("../../web/src/lib/md-import.ts");
+    const { previewImport } = await import("../import-md.ts");
+    const samples: Record<string, string> = {
+      obsidian: "---\ntitle: 我的标题\ntags:\n- go\n- 并发\naliases: [x]\n---\n\n# 正文标题\n内容\n",
+      crlfBom: "\uFEFF---\r\ntitle: T2\r\n---\r\nbody\r\n",
+      quoted: '---\ntitle: "a: b"\n---\nbody\n',
+      colonInValue: "---\ntitle: C++ 学习: 指针\n---\nbody\n",
+      notFrontmatter: "---\n这一段不是文件头\n---\n# 标题\n",
+      dashSeparator: "---\n\n# 只有分隔线\n",
+    };
+    for (const [name, content] of Object.entries(samples)) {
+      const front = previewMarkdown("2026-01-01-file-name.md", content);
+      const server = previewImport("2026-01-01-file-name.md", content);
+      assert.equal(front.title, server.title, `${name} 标题`);
+      assert.equal(front.body.startsWith("---"), server.body.startsWith("---"), `${name} 正文是否带着 ---`);
+    }
+    const obs = previewMarkdown("x.md", samples.obsidian);
+    assert.equal(obs.title, "我的标题");
+    assert.deepEqual(obs.keptKeys, ["tags", "aliases"]);
+  });
+});
+
+describe("fix-207：超时按输出上限放宽", () => {
+  test("aiTimeoutMs：至少 120 秒，按每秒 50 token 估，最多 15 分钟", async () => {
+    const { aiTimeoutMs } = await import("../ai.ts");
+    assert.equal(aiTimeoutMs(2048), 120_000);
+    assert.equal(aiTimeoutMs(16_000), 320_000);
+    assert.equal(aiTimeoutMs(200_000), 900_000);
+  });
+});

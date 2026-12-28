@@ -226,3 +226,31 @@ test("自由整理（ai-005）：模型把小节说明拼进标题，返回前�
   assert.equal(body.body, "## 背景\n\n原文 2048 字节，加了 `LRU`。\n\n## 设计\n\n待补\n\n## 关键代码\n\n待补\n");
   assert.deepEqual(body.missing, []);
 });
+
+test("自由整理被输出上限截断（fix-207）：422 ARRANGE_TRUNCATED，说明怎么办，不写盘", async () => {
+  const note = await createNote("原文 2048 字节。");
+  const before = snapshotDisk();
+  // 这次假模型回的最后一块带 finish_reason: length
+  const truncating = (async () =>
+    new Response(
+      [
+        `data: ${JSON.stringify({ choices: [{ delta: { content: "## 背景\n\n原文 20" } }] })}\n\n`,
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "length" }] })}\n\n`,
+        "data: [DONE]\n\n",
+      ].join(""),
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    )) as unknown as typeof fetch;
+  const { arrangeNote: arrangeDirect } = await import("../arrange.ts");
+  await assert.rejects(
+    arrangeDirect({
+      dataDir: tmp,
+      note: { title: "t", body: "原文 2048 字节。", hash: note.hash },
+      templateName: "实现详情",
+      mode: "free",
+      fetchImpl: truncating,
+    }),
+    (err: { status?: number; code?: string; message?: string }) =>
+      err.status === 422 && err.code === "ARRANGE_TRUNCATED" && /单次最多输出/.test(err.message ?? ""),
+  );
+  assert.deepEqual(snapshotDisk(), before);
+});
