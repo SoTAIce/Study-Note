@@ -1525,7 +1525,7 @@
       ],
       "id": "fix-211",
       "title": "审查报告里标「可疑」的三条：对话上下文预算、阅读位置淘汰顺序、合并不改别名双链",
-      "status": "in_progress",
+      "status": "passing",
       "priority": 6.11,
       "description": "L8：上下文压缩不计入 assistant 工具调用参数，被拒的大计划一直留在上下文里，聊天历史也不封顶（server/agent.ts）。L9：阅读位置表用对象存，全数字的 id 是整数键会排在最前、先被淘汰（web/src/lib/reading.ts rememberPosition）。L13：merge 只改 [[标题]]，不改通过 aliases 指过去的双链（server/agent-plan.ts）。三条都要先复现确认。",
       "user_visible_behavior": "长对话不会因为被拒的大计划越来越慢 / 超上下文；读到的位置不会因为笔记 id 是纯数字被提前忘掉；合并笔记后用别名写的双链也指向新笔记。",
@@ -1535,7 +1535,8 @@
         "L13 复核：应用只按标题解析双链（indexer.ts 用 target_title = 笔记标题补 target_id），aliases 从不识别，[[别名]] 合并前后都是缺失链接，合并没有让原本能用的链接失效，不算本条的 bug；支持 Obsidian 别名属于新功能，登记为 link-003（等用户决定）",
         "测试：review-fixes.test.ts L8 两条（参数计入字数且 tool 配对不断；历史封顶在用户消息处切、最新一问保留、没超原样返回）；reading.test.ts 位置表改成数组的断言 + 全数字 id 淘汰顺序（这是本条的格式改动，不是放宽）",
         "顺带的支撑修复：E2E 拖入导入那步，导入的笔记一直开着，图片 404 可能在中途过滤之后才到（本次 init.sh 第一次跑撞到一次）；步骤结尾再过滤一次，只放过这一种 404",
-        "LANG=C.UTF-8 ./init.sh 全绿：726 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：726 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步",
+        "GitHub Actions run 52241940134（2e60e18）Ubuntu + Windows 全绿，两边日志都有 fix-211 的 L8 / L9 测试（726 测试、E2E 43 步）；已快进并入 main"
       ],
       "notes": "来自 docs/审查报告-2026-12-28.md L8、L9、L13（可疑，需要先验证）。从 fix-210 拆出。 用户 2026-12-28 选择先做 fix-211。"
     },
