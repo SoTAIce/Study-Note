@@ -684,9 +684,10 @@ export function createApi(deps: ApiDeps) {
           .prepare(
             `SELECT DISTINCT n.id, n.path, n.title FROM links l
                JOIN notes n ON n.id = l.src_id
-              WHERE l.target_id = ? OR (l.target_id IS NULL AND l.target_title = ?)`,
+              WHERE l.target_id = ? OR (l.target_id IS NULL AND (l.target_title = ?
+                 OR l.target_title IN (SELECT alias FROM aliases WHERE note_id = ?)))`,
           )
-          .all(id, row.title) as Array<{ id: string; path: string; title: string }>;
+          .all(id, row.title, id) as Array<{ id: string; path: string; title: string }>;
         const outlinks = db
           .prepare("SELECT target_title, target_id FROM links WHERE src_id = ?")
           .all(id) as Array<{ target_title: string; target_id: string | null }>;
@@ -728,11 +729,19 @@ export function createApi(deps: ApiDeps) {
           created: string;
           updated: string;
         }>;
+        // 别名（link-003）：前端靠时间线判断「已知笔记」、点双链跳转、[[ 补全
+        const aliasesOf = new Map<string, string[]>();
+        for (const a of db.prepare("SELECT note_id, alias FROM aliases ORDER BY alias").all() as Array<{ note_id: string; alias: string }>) {
+          const list = aliasesOf.get(a.note_id) ?? [];
+          list.push(a.alias);
+          aliasesOf.set(a.note_id, list);
+        }
         sendJson(res, 200, {
           items: rows.map((r) => ({
             id: r.id,
             relPath: r.path,
             title: r.title,
+            aliases: aliasesOf.get(r.id) ?? [],
             type: r.type,
             created: r.created,
             updated: r.updated,

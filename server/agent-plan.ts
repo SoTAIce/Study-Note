@@ -24,11 +24,19 @@ export type OpKind = (typeof OP_KINDS)[number];
  */
 export const INPUT_KINDS = [...OP_KINDS, "merge"] as const;
 
-/** 把正文里指向 oldTitle 的双链（[[旧]]、[[旧|显示]]、[[旧#小节]]、![[旧]]）改成指向 newTitle */
-export function retargetLinks(body: string, oldTitle: string, newTitle: string): { body: string; count: number } {
+/**
+ * 把正文里指向 oldTitle 的双链（[[旧]]、[[旧|显示]]、[[旧#小节]]、![[旧]]）改成指向 newTitle。
+ * keepDisplay（link-003，改的是别名链接）：没写显示文字的，补上原来写的名字（[[反传]] → [[新标题|反传]]），页面上的字不变。
+ */
+export function retargetLinks(
+  body: string,
+  oldTitle: string,
+  newTitle: string,
+  opts: { keepDisplay?: boolean } = {},
+): { body: string; count: number } {
   if (!oldTitle.trim() || oldTitle.trim() === newTitle.trim()) return { body, count: 0 };
   const escaped = oldTitle.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`(!?)\\[\\[\\s*${escaped}\\s*((?:#[^\\]|]*)?)(\\|[^\\]]*)?\\]\\]`, "giu");
+  const pattern = new RegExp(`(!?)\\[\\[\\s*(${escaped})\\s*((?:#[^\\]|]*)?)(\\|[^\\]]*)?\\]\\]`, "giu");
   let count = 0;
   // fix-210：代码块和行内代码里的 [[旧]] 是原样的代码，不改
   // 围栏只认行首的 ``` / ~~~（一直到行首的同种围栏或文末）；行内代码是一对反引号
@@ -37,9 +45,10 @@ export function retargetLinks(body: string, oldTitle: string, newTitle: string):
     .map((part, index) =>
       index % 2 === 1
         ? part
-        : part.replace(pattern, (_all, bang: string, anchor: string, alias: string | undefined) => {
+        : part.replace(pattern, (_all, bang: string, name: string, anchor: string, alias: string | undefined) => {
             count += 1;
-            return `${bang}[[${newTitle.trim()}${anchor ?? ""}${alias ?? ""}]]`;
+            const display = alias ?? (opts.keepDisplay ? `|${name}` : "");
+            return `${bang}[[${newTitle.trim()}${anchor ?? ""}${display}]]`;
           }),
     )
     .join("");
@@ -603,6 +612,17 @@ function expandMerge(
     const titles = sources.map((source) => source.title.toLowerCase()).filter((name) => name !== title.toLowerCase());
     // 留下的那篇正文整篇换成合并后的，不用再改它里面的双链；它自己的标题变了的话，别处指向它的也要改
     const sourcePaths = new Set(sources.map((source) => source.rel));
+    // 进回收站的来源的别名（link-003，审查 L13）：别处的 [[别名]] 也改指向合并后的笔记。留下的那篇别名还在自己文件头里，不用改
+    const aliasOf = deps.db.prepare("SELECT a.alias AS alias FROM aliases a JOIN notes n ON n.id = a.note_id WHERE n.path = ?");
+    const sourceAliases = [
+      ...new Set(
+        sources
+          .filter((source) => source !== keep)
+          .flatMap((source) => (aliasOf.all(source.rel) as Array<{ alias: string }>).map((row) => row.alias))
+          .filter((alias) => alias.toLowerCase() !== title.toLowerCase() && !titles.includes(alias.toLowerCase())),
+      ),
+    ];
+    titles.push(...sourceAliases.map((alias) => alias.toLowerCase()));
     if (titles.length > 0) {
       const marks = titles.map(() => "?").join(", ");
       const rows = deps.db
@@ -620,6 +640,11 @@ function expandMerge(
         let count = 0;
         for (const source of sources) {
           const result = retargetLinks(next, source.title, title);
+          next = result.body;
+          count += result.count;
+        }
+        for (const alias of sourceAliases) {
+          const result = retargetLinks(next, alias, title, { keepDisplay: true });
           next = result.body;
           count += result.count;
         }

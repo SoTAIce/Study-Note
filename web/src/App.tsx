@@ -110,7 +110,8 @@ export default function App() {
    * 时间流还没加载时不判断，宁可不标也不误标。perf-004 起时间线不再封顶 2000，笔记再多也是全的。
    */
   const knownTitles = useMemo(
-    () => (statsReady ? new Set(timeline.map((item) => item.title)) : undefined),
+    // link-003：别名也算已有笔记，[[别名]] 不淡化
+    () => (statsReady ? new Set(timeline.flatMap((item) => [item.title, ...(item.aliases ?? [])])) : undefined),
     [statsReady, timeline],
   );
   const [reindexing, setReindexing] = useState(false);
@@ -1013,7 +1014,10 @@ export default function App() {
   /** 双链 / 出链里点到不存在的标题：按标题建一条。 */
   async function openTitle(title: string): Promise<void> {
     const found =
-      timeline.find((item) => item.title === title) ?? notes.find((item) => item.title === title);
+      timeline.find((item) => item.title === title) ??
+      notes.find((item) => item.title === title) ??
+      // link-003：标题都没对上再按别名找，不新建空笔记
+      timeline.find((item) => item.aliases?.includes(title));
     if (found) {
       await openNote(found.id);
       return;
@@ -1646,7 +1650,11 @@ export default function App() {
    * 没有（中间列表正筛着别的）再按标题搜一次服务端，只认标题完全一样的。
    */
   const resolveTitle = async (wanted: string): Promise<string | null> => {
-    const local = (timeline.find((item) => item.title === wanted) ?? notes.find((item) => item.title === wanted))?.id;
+    const local = (
+      timeline.find((item) => item.title === wanted) ??
+      notes.find((item) => item.title === wanted) ??
+      timeline.find((item) => item.aliases?.includes(wanted))
+    )?.id;
     if (local) return local;
     try {
       const found = await api.searchNotes(wanted, { limit: 20 });

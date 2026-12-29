@@ -487,6 +487,7 @@ export default function BookView({
     const at = findChapter(
       sections.map((section) => (section.note ? section.title : null)),
       target,
+      sections.map((section) => section.note?.aliases),
     );
     if (at >= 0) scrollToSection(at);
     else onOpenTitle(target);

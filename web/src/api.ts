@@ -33,6 +33,8 @@ export type NoteMeta = {
   /** 新建时套用的模板名（tpl-001） */
   template?: string;
   source?: string;
+  /** 别名（link-003）：文件头 aliases，只读 */
+  aliases?: string[];
 };
 
 export type NoteDetail = {
@@ -101,6 +103,8 @@ export type TimelineItem = {
   id: string;
   relPath: string;
   title: string;
+  /** 别名（link-003）；旧服务端没有 */
+  aliases?: string[];
   type: NoteType;
   created: string;
   updated: string;

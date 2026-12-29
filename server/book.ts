@@ -35,6 +35,8 @@ export type BookNote = {
   created: string;
   body: string;
   hash: string;
+  /** 别名（link-003）：章节里写 [[别名]] 也跳到本页的这一章 */
+  aliases: string[];
 };
 
 export type BookChapter =
@@ -174,6 +176,7 @@ export function createBookService(deps: BookDeps) {
         created: row.created,
         body: note.parsed.body,
         hash: note.hash,
+        aliases: note.parsed.meta.aliases ?? [],
       };
     } catch {
       // 索引里有、磁盘上没了（外部刚删）：当作找不到
@@ -191,7 +194,15 @@ export function createBookService(deps: BookDeps) {
           WHERE title = ? ORDER BY created, path LIMIT 1`,
       )
       .get(title) as unknown as Row | undefined;
-    return row ?? null;
+    if (row) return row;
+    // 目录里写的是别名（link-003）：标题都没对上再按别名找，本组的优先
+    const aliased = db
+      .prepare(
+        `SELECT n.id, n.path, n.title, n.type, n.created, n.group_name AS "group" FROM aliases a JOIN notes n ON n.id = a.note_id
+          WHERE a.alias = ? ORDER BY n.created, n.path`,
+      )
+      .all(title) as unknown as Row[];
+    return aliased.find((candidate) => project.some((p) => p.id === candidate.id)) ?? aliased[0] ?? null;
   }
 
   function buildBook(group: string): Book {

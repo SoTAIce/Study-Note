@@ -17,6 +17,11 @@ export type NoteMeta = {
   /** 新建时套用的模板名（tpl-001）。frontmatter 里的 `template:` 键；模板删了也照样留着。 */
   template?: string;
   source?: string;
+  /**
+   * 别名（link-003）：文件头的 `aliases`（也认 Obsidian 旧写法 `alias`），`[[别名]]` 也指向这篇。
+   * 只读：应用不写这个键，改写文件头时按 data-001 原样保留。没有时不出现。
+   */
+  aliases?: string[];
 };
 
 export type ParsedNote = { meta: NoteMeta; body: string; hadFrontmatter: boolean };
@@ -81,6 +86,17 @@ function parseTags(value: string | undefined, list?: string[]): string[] {
     if (tag && !out.includes(tag)) out.push(tag);
   }
   return out;
+}
+
+/**
+ * 别名（link-003）：`aliases: [a, b]`、块状列表、单个字符串都认；没有 `aliases` 时看 `alias`。
+ * 去掉空白和引号、丢掉空串和与标题相同的、去重。
+ */
+export function parseAliases(data: Record<string, string>, lists: Record<string, string[]> | undefined, title: string): string[] {
+  const key = "aliases" in data ? "aliases" : "alias" in data ? "alias" : null;
+  if (!key) return [];
+  const raw = parseTags(data[key], lists?.[key]);
+  return raw.filter((alias) => alias !== title.trim());
 }
 
 /** 光有 `---` 包裹不算 frontmatter：块里必须全是 `key: value` 形状，避免吞掉正文。 */
@@ -568,5 +584,7 @@ export function parseNote(
   if (group) meta.group = group;
   const template = data.template ? unquote(data.template).trim() : "";
   if (template) meta.template = template;
+  const aliases = parseAliases(data, fm?.lists, meta.title);
+  if (aliases.length > 0) meta.aliases = aliases;
   return { meta, body, hadFrontmatter: fm !== null };
 }

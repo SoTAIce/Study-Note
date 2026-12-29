@@ -6,7 +6,7 @@ import { imageInsertText, pickImages } from "../lib/attachments.ts";
 import { caretCoords } from "../lib/caret-coords.ts";
 import { continueList, indent, makeLink, pasteLink, toggleWrap, type Edit } from "../lib/edit-ops.ts";
 import { applyEditUndoable } from "../lib/textarea-edit.ts";
-import { completeWikilink, rankTitles, wikilinkQuery, type WikilinkQuery } from "../lib/wikilink-complete.ts";
+import { completeWikilink, completionNames, rankTitles, wikilinkQuery, type WikilinkQuery } from "../lib/wikilink-complete.ts";
 
 /** 正文框里的编辑键（editor-001）：Tab 缩进、回车续列表、Ctrl+B / I / K */
 function editForKey(event: KeyboardEvent<HTMLTextAreaElement>): { edit: Edit | null; handled: boolean } {
@@ -37,6 +37,8 @@ function editForKey(event: KeyboardEvent<HTMLTextAreaElement>): { edit: Edit | n
 type Suggest = {
   query: WikilinkQuery;
   items: string[];
+  /** 候选里哪些是别名、指向哪篇的标题（link-003） */
+  aliasTarget: Map<string, string>;
   active: number;
   left: number;
   top: number;
@@ -89,7 +91,8 @@ export default function MarkdownTextarea({
 }: Props) {
   // —— 输入 [[ 补全标题（editor-003）——
   const [suggest, setSuggest] = useState<Suggest | null>(null);
-  const titlesRef = useRef<{ at: number; titles: string[] } | null>(null);
+  /** 补全用的笔记标题和别名（link-003），15 秒内复用 */
+  const titlesRef = useRef<{ at: number; notes: Array<{ title: string; aliases?: string[] }> } | null>(null);
   const loadingTitles = useRef(false);
   /** 按了 Esc 的那个 [[ 不再弹 */
   const dismissedAt = useRef<number | null>(null);
@@ -121,7 +124,7 @@ export default function MarkdownTextarea({
         // perf-004：笔记列表分页了，标题从时间线取（全部笔记的轻量元数据，不封顶）
         getTimeline()
           .then((res) => {
-            titlesRef.current = { at: Date.now(), titles: res.items.map((item) => item.title) };
+            titlesRef.current = { at: Date.now(), notes: res.items.map((item) => ({ title: item.title, aliases: item.aliases })) };
             if (document.activeElement === textarea) updateSuggest(textarea);
           })
           .catch(() => undefined)
@@ -131,7 +134,8 @@ export default function MarkdownTextarea({
       }
       if (!cache) return;
     }
-    const items = rankTitles(cache.titles, query.query, selfTitle.trim() || null);
+    const { names, aliasTarget } = completionNames(cache.notes, selfTitle.trim() || null);
+    const items = rankTitles(names, query.query, selfTitle.trim() || null);
     if (items.length === 0) {
       setSuggest(null);
       return;
@@ -143,6 +147,7 @@ export default function MarkdownTextarea({
     setSuggest((previous) => ({
       query,
       items,
+      aliasTarget,
       active:
         previous && previous.query.start === query.start && previous.query.query === query.query
           ? Math.min(previous.active, items.length - 1)
@@ -351,6 +356,9 @@ export default function MarkdownTextarea({
               }}
             >
               {item}
+              {suggest.aliasTarget.has(item) ? (
+                <span className="wikisuggest__alias"> → {suggest.aliasTarget.get(item)}</span>
+              ) : null}
             </li>
           ))}
           <li className="wikisuggest__hint" aria-hidden="true">

@@ -1559,8 +1559,15 @@
         "界面部分进 E2E",
         "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "fix-211 复核审查 L13 时发现。等用户决定要不要做。 用户 2026-12-29 选择做 link-003；先写设计方案。"
+      "evidence": [
+        "2026-12-29 parse.ts：NoteMeta.aliases（只读，aliases / 旧写法 alias；行内、块状、单个字符串；去重、丢空串和与标题相同的），写回按 data-001 原样保留",
+        "db.ts：aliases 表 + alias 索引，SCHEMA_VERSION 6→7（旧库整库重建；indexer.test.ts 锁版本号的两处断言随之改成 7）；indexer.ts：resolveTargetId 标题优先、再别名、多篇按路径；索引一篇时对它的标题、别名、原来解析到它的链接名重新解析（新建同名标题能把链接从别名那篇抢回来），删除时同样重解析；别名并进 notes_fts 的 title 列",
+        "接口：timeline 每条带 aliases；backlinks 兜底也认别名；单篇 meta 带 aliases。book.ts：目录里写别名也能对上章节（本组优先），BookNote.aliases，前端 findChapter 按别名找书内跳转。agent-plan.ts 合并：进回收站的来源的别名链接改成 [[新标题|别名]]（retargetLinks keepDisplay），留下的那篇不改",
+        "前端：knownTitles 含别名（预览不淡化）；openTitle / resolveTitle 标题没对上按别名找（不新建空笔记）；[[ 补全候选含别名，显示「别名 → 标题」（completionNames）；编辑页信息行「别名：…」只读；手册 02 章补了别名一段",
+        "测试：aliases.test.ts 10 条（解析 2；先有链接后建笔记补链 + 反向链接 + timeline + 搜索 + 单篇 meta；标题优先 / 删掉落回别名；同别名按路径、改 / 删别名重解析；应用改标题后别名保留且链接仍对；合并改成 [[新标题|别名]]；连读目录别名；findChapter；retargetLinks keepDisplay）；wikilink-complete.test.ts completionNames；E2E 新步骤（导入带 aliases 的笔记，[[反传]] 不淡化、点了打开且不新建、编辑页「别名：反传、BP」、反向链接里有、补全「反传 → 反向传播」，截图 44-aliases.png）",
+        "LANG=C.UTF-8 ./init.sh 全绿：744 个单元 / 接口测试、类型检查、构建、4 个基准（1 万篇首次建库 3054ms、二次启动 228ms）、E2E 45 步"
+      ],
+      "notes": "fix-211 复核审查 L13 时发现。等用户决定要不要做。 用户 2026-12-29 选择做 link-003；先写设计方案。 2026-12-29 用户批准设计方案 docs/superpowers/specs/2026-12-29-wikilink-aliases-design.md。"
     }
   ]
 }

@@ -53,3 +53,27 @@ export function completeWikilink(value: string, query: WikilinkQuery, caret: num
   const after = query.start + insert.length;
   return { from: query.start, to, insert, selStart: after, selEnd: after };
 }
+
+/**
+ * 补全的候选名（link-003）：每篇的标题，再加上它的别名；别名记下它指向哪篇的标题，下拉里显示成「别名 → 标题」。
+ * 和标题撞名的别名不另列（标题优先，[[它]] 指的是那篇标题）。selfTitle 这篇自己的别名也不提示。
+ */
+export function completionNames(
+  notes: Array<{ title: string; aliases?: string[] }>,
+  selfTitle: string | null,
+): { names: string[]; aliasTarget: Map<string, string> } {
+  const titles = new Set(notes.map((note) => note.title.trim()));
+  const names = notes.map((note) => note.title);
+  const aliasTarget = new Map<string, string>();
+  for (const note of notes) {
+    if (selfTitle !== null && note.title.trim() === selfTitle) continue;
+    for (const alias of note.aliases ?? []) {
+      const clean = alias.trim();
+      if (!clean || titles.has(clean) || aliasTarget.has(clean)) continue;
+      aliasTarget.set(clean, note.title.trim());
+      names.push(clean);
+    }
+  }
+  return { names, aliasTarget };
+}
+

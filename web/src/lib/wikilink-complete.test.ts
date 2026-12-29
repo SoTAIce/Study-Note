@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyEditToText } from "./edit-ops.ts";
-import { completeWikilink, rankTitles, wikilinkQuery } from "./wikilink-complete.ts";
+import { completeWikilink, completionNames, rankTitles, wikilinkQuery } from "./wikilink-complete.ts";
 
 function q(text: string) {
   const caret = text.indexOf("¦");
@@ -45,4 +45,19 @@ test("completeWikilink：补成 [[标题]]，光标在后面；已有 ]] 不重�
   const v2 = "参见 [[梯]] 后文";
   const e2 = completeWikilink(v2, { start: 3, query: "梯" }, 6, "梯度");
   assert.equal(applyEditToText(v2, e2), "参见 [[梯度]] 后文");
+});
+
+test("completionNames（link-003）：别名也是候选、记下指向；和标题撞名的别名、这篇自己的别名不列", () => {
+  const { names, aliasTarget } = completionNames(
+    [
+      { title: "反向传播", aliases: ["反传", "BP", "梯度"] },
+      { title: "梯度" },
+      { title: "当前这篇", aliases: ["自己的别名"] },
+    ],
+    "当前这篇",
+  );
+  assert.deepEqual(names, ["反向传播", "梯度", "当前这篇", "反传", "BP"]);
+  assert.equal(aliasTarget.get("反传"), "反向传播");
+  assert.equal(aliasTarget.has("梯度"), false);
+  assert.deepEqual(rankTitles(names, "反", "当前这篇"), ["反传", "反向传播"]);
 });

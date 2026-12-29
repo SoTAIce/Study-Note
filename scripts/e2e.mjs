@@ -2636,6 +2636,50 @@ try {
     expect(titles.includes("分页测试 0"), "最早建的那篇也在");
   });
 
+  await step("别名（link-003）：[[反传]] 指向文件头 aliases 里有「反传」的笔记：预览不淡化、点了打开它、编辑页显示别名、反向链接里有、[[ 补全显示「反传 → 反向传播」", async () => {
+    const made = await page.evaluate(async () => {
+      const post = (url, body) =>
+        fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+      const target = await post("/api/notes/import", {
+        fileName: "反向传播.md",
+        content: "---\ntitle: 反向传播\naliases: [反传, BP]\n---\n\n链式法则。\n",
+        title: "反向传播",
+        group: null,
+      });
+      const user = await post("/api/notes", { title: "引用别名的笔记", body: "复习 [[反传]]。" });
+      return { target: target.id, user: user.id };
+    });
+    expect(Boolean(made.target && made.user), `两篇都应建出来：${JSON.stringify(made)}`);
+    await page.reload();
+    await page.locator(".note-row__text", { hasText: /^引用别名的笔记$/ }).click({ timeout: 10000 });
+    await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "引用别名的笔记", null, { timeout: 5000 });
+    await page.getByRole("button", { name: "分栏", exact: true }).click();
+    const link = page.locator(".split__pane--preview a.wikilink", { hasText: "反传" });
+    await link.waitFor({ timeout: 5000 });
+    expect(!(await link.evaluate((a) => a.classList.contains("is-missing"))), "[[反传]] 不该淡化成「找不到的笔记」");
+    const countBefore = (await api("/api/timeline")).items.length;
+    await link.click();
+    await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "反向传播", null, { timeout: 5000 });
+    expect((await api("/api/timeline")).items.length === countBefore, "点别名链接不该新建空笔记");
+    expect((await page.locator(".editor__aliases").textContent()) === "别名：反传、BP", "编辑页显示别名");
+    if ((await page.locator(".rail").count()) === 0) await page.keyboard.press("Control+j");
+    await page.locator(".rail__link-title", { hasText: "引用别名的笔记" }).waitFor({ timeout: 5000 });
+    await page.screenshot({ path: path.join(artifacts, "44-aliases.png") });
+
+    // [[ 补全里有别名
+    await page.locator(".note-row__text", { hasText: /^引用别名的笔记$/ }).click();
+    await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "引用别名的笔记", null, { timeout: 5000 });
+    const ta = page.locator(".editor__textarea");
+    await ta.focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" [[反");
+    const menu = page.locator(".wikisuggest");
+    await menu.waitFor({ timeout: 5000 });
+    const items = await menu.locator(".wikisuggest__item").allTextContents();
+    expect(items.includes("反传 → 反向传播"), `补全候选应有「反传 → 反向传播」：${JSON.stringify(items)}`);
+    await page.keyboard.press("Escape");
+  });
+
   await step("全程没有页面报错", async () => {
     expect(pageErrors.length === 0, `页面报错：\n  ${pageErrors.join("\n  ")}`);
   });

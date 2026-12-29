@@ -3,9 +3,9 @@ import { DatabaseSync } from "node:sqlite";
 /**
  * 改了表结构或索引里的派生字段（摘要、类型）就加一，旧库打开时整库重建。
  * 3：list-001 摘要规则、ui-008 inbox/ 默认算想法；4：notes_fts 的 rowid 与 notes 对齐（perf-006）；5：知识简卡表 cards（srs-001）；
- * 6：notes.template 列、全文索引不含 HTML 注释（tpl-001）
+ * 6：notes.template 列、全文索引不含 HTML 注释（tpl-001）；7：别名表 aliases、别名进全文的 title 列（link-003）
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -49,6 +49,14 @@ CREATE INDEX IF NOT EXISTS links_src ON links(src_id);
 CREATE INDEX IF NOT EXISTS links_target ON links(target_id);
 CREATE INDEX IF NOT EXISTS links_title ON links(target_title);
 
+-- 别名（link-003）：文件头 aliases，[[别名]] 也解析到这篇；标题优先于别名
+CREATE TABLE IF NOT EXISTS aliases (
+  note_id TEXT NOT NULL,
+  alias TEXT NOT NULL,
+  PRIMARY KEY (note_id, alias)
+);
+CREATE INDEX IF NOT EXISTS aliases_alias ON aliases(alias);
+
 -- 知识简卡（srs-001）：从笔记正文解析出来的卡片，可重建；复习状态不在这里（在 data/review/log.jsonl）
 CREATE TABLE IF NOT EXISTS cards (
   id TEXT PRIMARY KEY,
@@ -79,7 +87,7 @@ CREATE TABLE IF NOT EXISTS ai_calls (
 );
 `;
 
-const ALL_TABLES = ["notes_fts", "cards", "links", "tags", "notes", "ai_calls", "meta"];
+const ALL_TABLES = ["notes_fts", "cards", "aliases", "links", "tags", "notes", "ai_calls", "meta"];
 
 /** 打开（或创建）索引库。索引是可重建的派生数据：schema 版本对不上就整库重建。 */
 export function openDb(file: string): DatabaseSync {
