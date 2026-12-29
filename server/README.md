@@ -52,3 +52,5 @@ data/notes/*.md  ──(唯一真源)──►  store.ts  ──►  indexer.ts 
 - `ai.ts` / `ai-runtime.ts`：`streamAi` / `streamActiveAi` 多一个 `onFinish(reason)`，报出 `stop` 还是 `length`（被输出上限截断）；超时按 `aiTimeoutMs(maxTokens)` 放宽（至少 120 秒，最多 15 分钟）。`arrange.ts` 自由模式被截断时回 422 `ARRANGE_TRUNCATED`（fix-207）。
 - `api.ts`：回收站还原的条目名非法 / 不存在回 400（fix-210）；`PUT /api/agent/providers` 认 `clearApiKeys`。
 - fix-211：`agent.ts` 的 `compactRounds` 把工具调用参数也算进一轮的字数；`compactContext` 再把整段对话封顶在 `KEEP_HISTORY_CHARS`（16 万字），只在用户消息处切、最新一问起全留，`runTurn` 发给模型前用它。
+- perf-004：`GET /api/notes` 分页（`limit` 默认 200、上限 1000，`offset`），响应带 `total`；`GET /api/timeline` 不再封顶 2000（它是全部笔记的轻量元数据：首页计数、双链解析、`[[` 补全都靠它）；`notes_created` 索引。
+- link-003 别名：`parse.ts` 的 `meta.aliases`（只读）；`db.ts` 的 `aliases` 表（索引版本 7）；`indexer.ts` 解析双链「标题优先、再别名、多篇按路径」，索引 / 删除一篇时对相关链接名重新解析；别名进全文的 title 列；timeline / backlinks / 连读 / 合并都认别名。设计：`2026-12-29-wikilink-aliases-design.md`。

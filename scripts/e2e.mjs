@@ -2603,6 +2603,83 @@ try {
     await mobile.screenshot({ path: path.join(artifacts, "06-mobile.png") });
   });
 
+  await step("列表分页（perf-004）：一个分组 230 篇，先显示 200 篇和「已显示 200 / 共 230 篇」，滚到底自动加载出全部", async () => {
+    const created = await page.evaluate(async () => {
+      let ok = 0;
+      for (let i = 0; i < 230; i += 1) {
+        const res = await fetch("/api/notes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: `分页测试 ${i}`, body: `第 ${i} 篇`, group: "分页组" }),
+        });
+        if (res.ok) ok += 1;
+      }
+      return ok;
+    });
+    expect(created === 230, `应建出 230 篇，实际 ${created}`);
+    await page.reload();
+    const row = page.locator('.group-row[data-drop-group="分页组"] .group-row__main');
+    await row.waitFor({ timeout: 10000 });
+    await row.click();
+    const list = page.locator(".sidebar__scroller");
+    await page.locator(".list-more__status").waitFor({ timeout: 10000 });
+    expect((await page.locator(".list-more__status").textContent()) === "已显示 200 / 共 230 篇", "第一页 200 篇，提示总数");
+    expect((await list.locator(".note-row").count()) === 200, "先只渲染 200 行");
+    await page.screenshot({ path: path.join(artifacts, "43-list-paging.png") });
+    // 左栏真正滚动的是 .sidebar__body（列表区本身不滚）
+    await page.locator(".sidebar__body").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForFunction(() => document.querySelectorAll(".sidebar__scroller .note-row").length === 230, null, { timeout: 10000 });
+    expect((await page.locator(".list-more").count()) === 0, "都加载完了，底部提示消失");
+    const titles = await list.locator(".note-row__text").allTextContents();
+    expect(titles.includes("分页测试 0"), "最早建的那篇也在");
+  });
+
+  await step("别名（link-003）：[[反传]] 指向文件头 aliases 里有「反传」的笔记：预览不淡化、点了打开它、编辑页显示别名、反向链接里有、[[ 补全显示「反传 → 反向传播」", async () => {
+    const made = await page.evaluate(async () => {
+      const post = (url, body) =>
+        fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+      const target = await post("/api/notes/import", {
+        fileName: "反向传播.md",
+        content: "---\ntitle: 反向传播\naliases: [反传, BP]\n---\n\n链式法则。\n",
+        title: "反向传播",
+        group: null,
+      });
+      const user = await post("/api/notes", { title: "引用别名的笔记", body: "复习 [[反传]]。" });
+      return { target: target.id, user: user.id };
+    });
+    expect(Boolean(made.target && made.user), `两篇都应建出来：${JSON.stringify(made)}`);
+    await page.reload();
+    await page.locator(".note-row__text", { hasText: /^引用别名的笔记$/ }).click({ timeout: 10000 });
+    await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "引用别名的笔记", null, { timeout: 5000 });
+    await page.getByRole("button", { name: "分栏", exact: true }).click();
+    const link = page.locator(".split__pane--preview a.wikilink", { hasText: "反传" });
+    await link.waitFor({ timeout: 5000 });
+    expect(!(await link.evaluate((a) => a.classList.contains("is-missing"))), "[[反传]] 不该淡化成「找不到的笔记」");
+    const countBefore = (await api("/api/timeline")).items.length;
+    await link.click();
+    await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "反向传播", null, { timeout: 5000 });
+    expect((await api("/api/timeline")).items.length === countBefore, "点别名链接不该新建空笔记");
+    expect((await page.locator(".editor__aliases").textContent()) === "别名：反传、BP", "编辑页显示别名");
+    if ((await page.locator(".rail").count()) === 0) await page.keyboard.press("Control+j");
+    await page.locator(".rail__link-title", { hasText: "引用别名的笔记" }).waitFor({ timeout: 5000 });
+    await page.screenshot({ path: path.join(artifacts, "44-aliases.png") });
+
+    // [[ 补全里有别名
+    await page.locator(".note-row__text", { hasText: /^引用别名的笔记$/ }).click();
+    await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "引用别名的笔记", null, { timeout: 5000 });
+    const ta = page.locator(".editor__textarea");
+    await ta.focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" [[反");
+    const menu = page.locator(".wikisuggest");
+    await menu.waitFor({ timeout: 5000 });
+    const items = await menu.locator(".wikisuggest__item").allTextContents();
+    expect(items.includes("反传 → 反向传播"), `补全候选应有「反传 → 反向传播」：${JSON.stringify(items)}`);
+    await page.keyboard.press("Escape");
+  });
+
   await step("全程没有页面报错", async () => {
     expect(pageErrors.length === 0, `页面报错：\n  ${pageErrors.join("\n  ")}`);
   });

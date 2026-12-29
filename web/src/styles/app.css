@@ -978,6 +978,17 @@ button.group-row__toggle:focus-visible {
   color: var(--accent);
 }
 
+/* 列表底部「已显示 X / 共 Y 篇 · 加载更多」（perf-004） */
+.list-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 14px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
 .empty-hint {
   margin: 6px 10px;
   font-size: 12px;
@@ -1156,6 +1167,12 @@ button.group-row__toggle:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* 别名（link-003），只读 */
+.editor__aliases {
   font-size: 12px;
   color: var(--text-faint);
 }
@@ -1379,6 +1396,12 @@ button.group-row__toggle:focus-visible {
   white-space: nowrap;
   border-radius: var(--radius-sm);
   cursor: pointer;
+}
+
+/* 补全候选是别名时，后面小字写它指向哪篇（link-003） */
+.wikisuggest__alias {
+  color: var(--text-faint);
+  font-size: 12px;
 }
 .wikisuggest__item:hover {
   background: var(--bg-hover);

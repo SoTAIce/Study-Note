@@ -31,13 +31,18 @@ export function buildBookToc(entries: Array<{ kind: "chapter" | "heading"; level
   return out;
 }
 
-/** 本书里标题为 target 的章节下标：先精确，再不区分大小写；不在书里返回 -1。 */
-export function findChapter(titles: Array<string | null>, target: string): number {
+/**
+ * 本书里标题为 target 的章节下标：先精确，再不区分大小写，最后按别名精确匹配（link-003，aliases 与 titles 下标对应）；
+ * 不在书里返回 -1。
+ */
+export function findChapter(titles: Array<string | null>, target: string, aliases: Array<string[] | undefined> = []): number {
   const want = target.trim();
   const exact = titles.findIndex((title) => title !== null && title === want);
   if (exact >= 0) return exact;
   const lower = want.toLowerCase();
-  return titles.findIndex((title) => title !== null && title.toLowerCase() === lower);
+  const loose = titles.findIndex((title) => title !== null && title.toLowerCase() === lower);
+  if (loose >= 0) return loose;
+  return titles.findIndex((title, i) => title !== null && (aliases[i] ?? []).includes(want));
 }
 
 /** 当前位置所在章的上一章 / 下一章（`[` / `]`）。chapterTops 升序；没有就返回 -1。 */

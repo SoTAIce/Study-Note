@@ -219,9 +219,9 @@ test("索引表有 group_name 列，且把笔记的组写进去", () => {
   assert.equal(byPath.get(plain.relPath), null);
 });
 
-test("改组之后重新索引，group_name 跟着变；SCHEMA_VERSION 升到 6（tpl-001 加 template 列，旧库要重建）", () => {
+test("改组之后重新索引，group_name 跟着变；SCHEMA_VERSION 升到 7（tpl-001 加 template 列、link-003 加别名表，旧库要重建）", () => {
   const { store, db, indexer } = mk();
-  assert.equal(SCHEMA_VERSION, 6);
+  assert.equal(SCHEMA_VERSION, 7); // link-003 加别名表，升到 7
 
   const note = store.create({ title: "Go 接口", body: "正文" });
   indexer.indexFile(note.relPath);
@@ -246,7 +246,7 @@ test("旧版本库（schema_version=1）打开后整库重建并带上 group_nam
   assert.ok(cols.some((col) => col.name === "group_name"), JSON.stringify(cols));
   assert.ok(cols.some((col) => col.name === "template"), JSON.stringify(cols));
   const version = second.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string };
-  assert.equal(version.value, "6");
+  assert.equal(version.value, "7");
   second.close();
 });
 
@@ -451,6 +451,26 @@ test("关着应用时把笔记移到别的文件夹：启动后 id 不变，旧�
     [{ id: note.id, path: "a-new/甲.md" }],
   );
   assert.deepEqual(db.prepare("SELECT id FROM cards").all(), cardsBefore, "简卡 id 不变，复习记录才接得上");
+  db.close();
+});
+
+test("关着应用时移动笔记并去掉别名：指向旧别名的链接改落到仍有这个别名的笔记（data-002 + link-003）", () => {
+  const { notesRoot, db, indexer } = mk();
+  const write = (rel: string, raw: string) => {
+    fs.mkdirSync(path.dirname(path.join(notesRoot, rel)), { recursive: true });
+    fs.writeFileSync(path.join(notesRoot, rel), raw, "utf8");
+  };
+  write("m-甲.md", "---\nid: aaaa1111\ntitle: 甲\naliases: [旧称]\n---\n正文");
+  write("n-乙.md", "---\nid: bbbb2222\ntitle: 乙\naliases: [旧称]\n---\n正文");
+  write("o-引用.md", "---\nid: cccc3333\ntitle: 引用\n---\n见 [[旧称]]");
+  indexer.reindexAll();
+  const target = () => (db.prepare("SELECT target_id AS id FROM links WHERE target_title = '旧称'").get() as { id: string | null }).id;
+  assert.equal(target(), "aaaa1111");
+
+  fs.rmSync(path.join(notesRoot, "m-甲.md"));
+  write("a-新/甲.md", "---\nid: aaaa1111\ntitle: 甲\n---\n正文");
+  indexer.reindexAll();
+  assert.equal(target(), "bbbb2222");
   db.close();
 });
 

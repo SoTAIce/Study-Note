@@ -579,12 +579,18 @@
       "area": "perf",
       "title": "列表分页与准确计数",
       "user_visible_behavior": "超过 2000 篇时列表可继续加载，「全部笔记」计数准确；created 列有索引。",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "api 测试：分页与计数"
       ],
-      "evidence": [],
-      "notes": "2026-12-28 会话实测（docs/测试报告-2026-12-28-会话测试.md 4.1）：2500 篇时「全部笔记」列表、计数、首页统计都停在 2000，最早 500 篇看不到且无提示；api.ts /api/notes 与 /api/timeline 写死 LIMIT 2000。优先级提前。"
+      "evidence": [
+        "2026-12-29 server/api.ts：GET /api/notes 分页（limit 默认 200、上限 1000，offset；不合法回默认），响应带 total / offset / limit，标签只查这一页的；GET /api/timeline 去掉 LIMIT 2000（只有 id、路径、标题、类型、日期，1 万篇实测查询 + 序列化中位数 26ms、JSON 约 1.5MB）；db.ts 加 notes_created(created DESC, updated DESC) 索引",
+        "前端：lib/paging.ts（appendPage 按 id 去重、hasMore、pageStatus）；App 按筛选记住参数、loadMoreNotes 要下一页；Sidebar 底部「已显示 X / 共 Y 篇 · 加载更多」（滚到看得见自动加载，按钮给键盘 / 读屏 / 兜底）；时间流数据全在本地，先渲染 300 条、滚到底再多渲染；首页计数、左栏「全部笔记」计数、重建索引提示都来自不封顶的时间线；ui-006 淡化缺失双链去掉「超过 2000 篇不判断」；正文 [[ 补全的标题改从时间线取（以前也只拿得到前 2000 篇）",
+        "测试：notes-paging.test.ts 5 条（2500 篇：默认一页 200 且 total 2500；按页翻完不重不漏、最早那篇在；limit 上限 / 非法值 / offset 越界；type / tag / group / none 筛选的 total；时间线 2500 全在）；paging.test.ts 2 条；E2E 新步骤：一个分组 230 篇，先 200 行 + 「已显示 200 / 共 230 篇」，滚 .sidebar__body 到底自动加载出 230 篇、提示消失、最早那篇在（截图 43-list-paging.png）；另拍了底部提示的浅色 / 深色截图核对",
+        "LANG=C.UTF-8 ./init.sh 全绿：733 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 44 步",
+        "GitHub Actions run 52492173055（5ce7cba）Ubuntu + Windows 全绿，两边日志都有分页接口测试和 E2E「列表分页（perf-004）」（733 测试、E2E 44 步）；已快进并入 main"
+      ],
+      "notes": "2026-12-28 会话实测（docs/测试报告-2026-12-28-会话测试.md 4.1）：2500 篇时「全部笔记」列表、计数、首页统计都停在 2000，最早 500 篇看不到且无提示；api.ts /api/notes 与 /api/timeline 写死 LIMIT 2000。优先级提前。 用户 2026-12-29 选择做 perf-004。"
     },
     {
       "id": "perf-005",
@@ -1572,7 +1578,7 @@
       ],
       "id": "fix-211",
       "title": "审查报告里标「可疑」的三条：对话上下文预算、阅读位置淘汰顺序、合并不改别名双链",
-      "status": "in_progress",
+      "status": "passing",
       "priority": 6.11,
       "description": "L8：上下文压缩不计入 assistant 工具调用参数，被拒的大计划一直留在上下文里，聊天历史也不封顶（server/agent.ts）。L9：阅读位置表用对象存，全数字的 id 是整数键会排在最前、先被淘汰（web/src/lib/reading.ts rememberPosition）。L13：merge 只改 [[标题]]，不改通过 aliases 指过去的双链（server/agent-plan.ts）。三条都要先复现确认。",
       "user_visible_behavior": "长对话不会因为被拒的大计划越来越慢 / 超上下文；读到的位置不会因为笔记 id 是纯数字被提前忘掉；合并笔记后用别名写的双链也指向新笔记。",
@@ -1582,7 +1588,8 @@
         "L13 复核：应用只按标题解析双链（indexer.ts 用 target_title = 笔记标题补 target_id），aliases 从不识别，[[别名]] 合并前后都是缺失链接，合并没有让原本能用的链接失效，不算本条的 bug；支持 Obsidian 别名属于新功能，登记为 link-003（等用户决定）",
         "测试：review-fixes.test.ts L8 两条（参数计入字数且 tool 配对不断；历史封顶在用户消息处切、最新一问保留、没超原样返回）；reading.test.ts 位置表改成数组的断言 + 全数字 id 淘汰顺序（这是本条的格式改动，不是放宽）",
         "顺带的支撑修复：E2E 拖入导入那步，导入的笔记一直开着，图片 404 可能在中途过滤之后才到（本次 init.sh 第一次跑撞到一次）；步骤结尾再过滤一次，只放过这一种 404",
-        "LANG=C.UTF-8 ./init.sh 全绿：726 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：726 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 43 步",
+        "GitHub Actions run 52241940134（2e60e18）Ubuntu + Windows 全绿，两边日志都有 fix-211 的 L8 / L9 测试（726 测试、E2E 43 步）；已快进并入 main"
       ],
       "notes": "来自 docs/审查报告-2026-12-28.md L8、L9、L13（可疑，需要先验证）。从 fix-210 拆出。 用户 2026-12-28 选择先做 fix-211。"
     },
@@ -1590,7 +1597,7 @@
       "id": "link-003",
       "area": "fix",
       "title": "双链认 Obsidian 的 aliases（别名）",
-      "status": "not_started",
+      "status": "in_progress",
       "priority": 7.5,
       "description": "文件头 aliases 里的名字也能被 [[别名]] 解析到这篇（索引、反向链接、补全、合并时改链）。目前应用只按标题解析，aliases 只是原样保留。",
       "user_visible_behavior": "从 Obsidian 搬来的笔记里用别名写的双链能点通，合并笔记时也会跟着改。",
@@ -1599,8 +1606,15 @@
         "界面部分进 E2E",
         "./init.sh 全绿 + CI 两平台全绿"
       ],
-      "evidence": [],
-      "notes": "fix-211 复核审查 L13 时发现。等用户决定要不要做。"
+      "evidence": [
+        "2026-12-29 parse.ts：NoteMeta.aliases（只读，aliases / 旧写法 alias；行内、块状、单个字符串；去重、丢空串和与标题相同的），写回按 data-001 原样保留",
+        "db.ts：aliases 表 + alias 索引，SCHEMA_VERSION 6→7（旧库整库重建；indexer.test.ts 锁版本号的两处断言随之改成 7）；indexer.ts：resolveTargetId 标题优先、再别名、多篇按路径；索引一篇时对它的标题、别名、原来解析到它的链接名重新解析（新建同名标题能把链接从别名那篇抢回来），删除时同样重解析；别名并进 notes_fts 的 title 列",
+        "接口：timeline 每条带 aliases；backlinks 兜底也认别名；单篇 meta 带 aliases。book.ts：目录里写别名也能对上章节（本组优先），BookNote.aliases，前端 findChapter 按别名找书内跳转。agent-plan.ts 合并：进回收站的来源的别名链接改成 [[新标题|别名]]（retargetLinks keepDisplay），留下的那篇不改",
+        "前端：knownTitles 含别名（预览不淡化）；openTitle / resolveTitle 标题没对上按别名找（不新建空笔记）；[[ 补全候选含别名，显示「别名 → 标题」（completionNames）；编辑页信息行「别名：…」只读；手册 02 章补了别名一段",
+        "测试：aliases.test.ts 10 条（解析 2；先有链接后建笔记补链 + 反向链接 + timeline + 搜索 + 单篇 meta；标题优先 / 删掉落回别名；同别名按路径、改 / 删别名重解析；应用改标题后别名保留且链接仍对；合并改成 [[新标题|别名]]；连读目录别名；findChapter；retargetLinks keepDisplay）；wikilink-complete.test.ts completionNames；E2E 新步骤（导入带 aliases 的笔记，[[反传]] 不淡化、点了打开且不新建、编辑页「别名：反传、BP」、反向链接里有、补全「反传 → 反向传播」，截图 44-aliases.png）",
+        "LANG=C.UTF-8 ./init.sh 全绿：744 个单元 / 接口测试、类型检查、构建、4 个基准（1 万篇首次建库 3054ms、二次启动 228ms）、E2E 45 步"
+      ],
+      "notes": "fix-211 复核审查 L13 时发现。等用户决定要不要做。 用户 2026-12-29 选择做 link-003；先写设计方案。 2026-12-29 用户批准设计方案 docs/superpowers/specs/2026-12-29-wikilink-aliases-design.md。"
     }
   ]
 }

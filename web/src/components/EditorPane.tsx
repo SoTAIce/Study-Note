@@ -233,6 +233,12 @@ export default function EditorPane({
               <Icon name="clock" size={12} />
               更新于 {relativeTime(note.meta.updated)}
             </span>
+            {note.meta.aliases && note.meta.aliases.length > 0 ? (
+              // 别名（link-003）：只读，写在文件头 aliases 里；[[别名]] 也指向这篇
+              <span className="editor__aliases" title="文件头 aliases 里的别名：[[别名]] 也会指向这篇">
+                别名：{note.meta.aliases.join("、")}
+              </span>
+            ) : null}
             <label className="editor__group" title="把这篇文章归到某个分组（只改组名，不改笔记内容，也不改更新时间）">
               <Icon name="folder" size={12} />
               <span className="sr-only">分组</span>

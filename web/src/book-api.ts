@@ -10,6 +10,8 @@ export type BookNote = {
   created: string;
   body: string;
   hash: string;
+  /** 别名（link-003）；旧服务端没有 */
+  aliases?: string[];
 };
 
 export type BookChapter = ({ kind: "note"; foreign: boolean } & BookNote) | { kind: "missing"; title: string };

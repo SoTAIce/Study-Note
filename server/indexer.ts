@@ -109,14 +109,19 @@ export class Indexer {
       | { path: string }
       | undefined;
     if (!row || row.path === relPath) return candidate;
-    // 占着这个 id 的旧路径在磁盘上已经没有了：是同一篇挪了位置，不是复制，id 要保持不变（复习记录按 id 认）
-    if (!fs.existsSync(this.store.absPath(row.path))) {
-      this.deleteById(candidate);
-      return candidate;
-    }
     const derived = `${candidate}-${contentHash(relPath).slice(0, 6)}`;
     console.warn(`[index] id 冲突：${relPath} 与 ${row.path} 共用 id ${candidate}，前者索引为 ${derived}`);
     return derived;
+  }
+
+  /**
+   * 占着这个 id 的旧路径在磁盘上已经没有了：是同一篇挪了位置，不是复制。先清掉旧记录，
+   * id 才能保持不变（复习记录按 id 认，data-002）。返回原来解析到旧记录的链接名，和 deleteById 一样。
+   */
+  private dropMoved(id: string, relPath: string): string[] {
+    const row = this.db.prepare("SELECT path FROM notes WHERE id = ?").get(id) as { path: string } | undefined;
+    if (!row || row.path === relPath || fs.existsSync(this.store.absPath(row.path))) return [];
+    return this.deleteById(id);
   }
 
   /**
@@ -158,8 +163,11 @@ export class Indexer {
       | undefined;
     const before = previous ? this.indexedShape(previous.id) : null;
     const cardsBefore = previous ? this.cardsOf(previous.id) : [];
-    if (previous) this.deleteById(previous.id);
+    // 原来解析到这篇的链接名：重新索引后按新的标题 / 别名再解析一次（link-003）
+    const orphaned = previous ? this.deleteById(previous.id) : [];
+    orphaned.push(...this.dropMoved(note.id, relPath));
     const id = this.uniqueId(note.id, relPath);
+    const aliases = note.parsed.meta.aliases ?? [];
 
     const tags = new Set<string>([...note.parsed.meta.tags, ...extractTags(note.parsed.body)]);
     const links = extractLinks(note.parsed.body);
@@ -195,13 +203,17 @@ export class Indexer {
       insertLink.run(id, link.title, this.resolveTargetId(link.title));
     }
 
+    const insertAlias = this.db.prepare("INSERT OR IGNORE INTO aliases (note_id, alias) VALUES (?, ?)");
+    for (const alias of aliases) insertAlias.run(id, alias);
+
     // 全文行的 rowid 和 notes 行的 rowid 对齐：删改都按 rowid 定位（note_id 是 UNINDEXED 列，按它查会扫整张表）
     const { rowid } = this.db.prepare("SELECT rowid FROM notes WHERE id = ?").get(id) as { rowid: number };
     this.db.prepare("DELETE FROM notes_fts WHERE rowid = ?").run(rowid);
     this.db
       .prepare("INSERT INTO notes_fts (rowid, note_id, title, body) VALUES (?, ?, ?, ?)")
       // 模板提示注释（tpl-001）不进全文索引：否则搜「为什么做」会命中每一篇模板笔记
-      .run(rowid, id, note.parsed.meta.title, stripHtmlComments(note.parsed.body));
+      // 别名也进 title 列（link-003）：搜别名能搜到这篇
+      .run(rowid, id, [note.parsed.meta.title, ...aliases].join(" "), stripHtmlComments(note.parsed.body));
 
     // 知识简卡（srs-001）
     const cards = indexCards(id, parseCards(note.parsed.body));
@@ -211,10 +223,9 @@ export class Indexer {
     for (const card of cards) insertCard.run(card.id, id, card.ord, card.kind, card.title, card.body, card.line);
     const renamedCards = cardsBefore.length > 0 ? matchRenamed(cardsBefore, cards) : [];
 
-    // 之前引用过我标题的笔记，现在可以补上 target_id 了
-    this.db
-      .prepare("UPDATE links SET target_id = ? WHERE target_title = ? AND target_id IS NULL")
-      .run(id, note.parsed.meta.title);
+    // 指向我标题 / 别名的链接、以及原来解析到我的链接，按「标题优先、再别名」重新解析（link-003）。
+    // 标题要无条件重算：新建一篇标题等于别人别名的笔记时，链接要从别名那篇改指过来。
+    this.reresolve([note.parsed.meta.title, ...aliases, ...orphaned]);
 
     const after: IndexedShape = {
       title: note.parsed.meta.title,
@@ -246,11 +257,16 @@ export class Indexer {
       | { id: string }
       | undefined;
     if (!row) return;
-    this.atomically(() => this.deleteById(row.id));
+    // 原来解析到这篇的链接，可能还能落到同名 / 同别名的别的笔记（link-003）
+    this.atomically(() => this.reresolve(this.deleteById(row.id)));
     this.emit({ kind: "removed", id: row.id, path: relPath });
   }
 
-  private deleteById(id: string): void {
+  /** 删掉一篇的索引行；返回原来解析到它的链接名（调用方再重新解析） */
+  private deleteById(id: string): string[] {
+    const orphaned = (
+      this.db.prepare("SELECT DISTINCT target_title FROM links WHERE target_id = ?").all(id) as Array<{ target_title: string }>
+    ).map((r) => r.target_title);
     // 先按 rowid 删全文行（必须在删 notes 行之前取 rowid）
     const row = this.db.prepare("SELECT rowid FROM notes WHERE id = ?").get(id) as { rowid: number } | undefined;
     if (row) this.db.prepare("DELETE FROM notes_fts WHERE rowid = ? AND note_id = ?").run(row.rowid, id);
@@ -258,14 +274,27 @@ export class Indexer {
     this.db.prepare("DELETE FROM tags WHERE note_id = ?").run(id);
     this.db.prepare("DELETE FROM links WHERE src_id = ?").run(id);
     this.db.prepare("DELETE FROM cards WHERE note_id = ?").run(id);
+    this.db.prepare("DELETE FROM aliases WHERE note_id = ?").run(id);
     this.db.prepare("UPDATE links SET target_id = NULL WHERE target_id = ?").run(id);
+    return orphaned;
   }
 
+  /** 双链名 → 笔记 id：标题完全一样的优先，没有再找别名完全一样的；多篇时按路径取第一篇（link-003） */
   private resolveTargetId(title: string): string | null {
-    const row = this.db
+    const byTitle = this.db
       .prepare("SELECT id FROM notes WHERE title = ? ORDER BY path LIMIT 1")
       .get(title) as { id: string } | undefined;
-    return row ? row.id : null;
+    if (byTitle) return byTitle.id;
+    const byAlias = this.db
+      .prepare("SELECT n.id FROM aliases a JOIN notes n ON n.id = a.note_id WHERE a.alias = ? ORDER BY n.path LIMIT 1")
+      .get(title) as { id: string } | undefined;
+    return byAlias ? byAlias.id : null;
+  }
+
+  /** 这些链接名的所有链接重新解析一遍 */
+  private reresolve(names: string[]): void {
+    const update = this.db.prepare("UPDATE links SET target_id = ? WHERE target_title = ?");
+    for (const name of new Set(names)) update.run(this.resolveTargetId(name), name);
   }
 
   /**
