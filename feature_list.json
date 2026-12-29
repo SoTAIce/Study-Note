@@ -1550,7 +1550,7 @@
       "id": "link-003",
       "area": "fix",
       "title": "双链认 Obsidian 的 aliases（别名）",
-      "status": "not_started",
+      "status": "in_progress",
       "priority": 7.5,
       "description": "文件头 aliases 里的名字也能被 [[别名]] 解析到这篇（索引、反向链接、补全、合并时改链）。目前应用只按标题解析，aliases 只是原样保留。",
       "user_visible_behavior": "从 Obsidian 搬来的笔记里用别名写的双链能点通，合并笔记时也会跟着改。",
@@ -1560,7 +1560,7 @@
         "./init.sh 全绿 + CI 两平台全绿"
       ],
       "evidence": [],
-      "notes": "fix-211 复核审查 L13 时发现。等用户决定要不要做。"
+      "notes": "fix-211 复核审查 L13 时发现。等用户决定要不要做。 用户 2026-12-29 选择做 link-003；先写设计方案。"
     }
   ]
 }
