@@ -1,7 +1,7 @@
 import { hasImageItem } from "../lib/md-import.ts";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ClipboardEvent, DragEvent, KeyboardEvent, RefObject, SyntheticEvent } from "react";
-import { errorMessage, listNotes, uploadAttachment } from "../api.ts";
+import { errorMessage, getTimeline, uploadAttachment } from "../api.ts";
 import { imageInsertText, pickImages } from "../lib/attachments.ts";
 import { caretCoords } from "../lib/caret-coords.ts";
 import { continueList, indent, makeLink, pasteLink, toggleWrap, type Edit } from "../lib/edit-ops.ts";
@@ -118,7 +118,8 @@ export default function MarkdownTextarea({
     if (!cache || Date.now() - cache.at > 15_000) {
       if (!loadingTitles.current) {
         loadingTitles.current = true;
-        listNotes()
+        // perf-004：笔记列表分页了，标题从时间线取（全部笔记的轻量元数据，不封顶）
+        getTimeline()
           .then((res) => {
             titlesRef.current = { at: Date.now(), titles: res.items.map((item) => item.title) };
             if (document.activeElement === textarea) updateSuggest(textarea);

@@ -5,6 +5,7 @@ import { dayKey, groupByDay, relativeTime } from "../lib/time.ts";
 import { filterLabel, sameFilter, type Filter } from "../lib/nav.ts";
 import { buildGroupTree, leafName, readCollapsedGroups, sameGroupName, writeCollapsedGroups } from "../lib/group-tree.ts";
 import { THEME_LABEL, type ThemePref } from "../lib/theme.ts";
+import { pageStatus, TIMELINE_RENDER_STEP } from "../lib/paging.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import Icon, { type IconName } from "./Icon.tsx";
 
@@ -13,6 +14,11 @@ const TAG_LIMIT = 18;
 type Props = {
   filter: Filter;
   notes: NoteSummary[];
+  /** 当前筛选下一共多少篇（perf-004）；null = 不知道 / 时间流 */
+  notesTotal?: number | null;
+  loadingMore?: boolean;
+  /** 滚到底或点「加载更多」时要下一页 */
+  onLoadMore?: () => void;
   tags: TagCount[];
   timeline: TimelineItem[];
   loading: boolean;
@@ -83,6 +89,9 @@ function cleanExcerpt(excerpt: string | undefined, title: string): string {
 export default function Sidebar({
   filter,
   notes,
+  notesTotal = null,
+  loadingMore = false,
+  onLoadMore,
   tags,
   timeline,
   loading,
@@ -123,6 +132,11 @@ export default function Sidebar({
   dropTarget = null,
   onOpenBook,
 }: Props) {
+  /** 时间流先渲染多少条（perf-004）；换筛选时回到一屏 */
+  const [timelineShown, setTimelineShown] = useState(TIMELINE_RENDER_STEP);
+  useEffect(() => {
+    setTimelineShown(TIMELINE_RENDER_STEP);
+  }, [filter.kind]);
   const confirm = useConfirm();
   const [groupsOpen, setGroupsOpen] = useState(true);
   const [showAllTags, setShowAllTags] = useState(false);
@@ -372,7 +386,18 @@ export default function Sidebar({
 
     if (filter.kind === "timeline") {
       if (dayGroups.length === 0) return <p className="empty-hint">时间流还是空的。</p>;
-      return dayGroups.map((group) => (
+      // perf-004：数据全在本地，但一次渲染上万行会卡；先渲染前 timelineShown 条，滚到底再多渲染
+      let budget = timelineShown;
+      const visible: typeof dayGroups = [];
+      for (const group of dayGroups) {
+        if (budget <= 0) break;
+        visible.push(budget >= group.items.length ? group : { ...group, items: group.items.slice(0, budget) });
+        budget -= group.items.length;
+      }
+      const totalItems = dayGroups.reduce((sum, group) => sum + group.items.length, 0);
+      const shown = Math.min(timelineShown, totalItems);
+      return [
+        ...visible.map((group) => (
         <section key={group.key} className="daygroup">
           <button
             type="button"
@@ -385,7 +410,16 @@ export default function Sidebar({
           </button>
           {group.items.map((item) => renderRow(item))}
         </section>
-      ));
+        )),
+        shown < totalItems ? (
+          <ListMore
+            key="more"
+            status={`已显示 ${shown} / 共 ${totalItems} 篇`}
+            busy={false}
+            onMore={() => setTimelineShown((n) => n + TIMELINE_RENDER_STEP)}
+          />
+        ) : null,
+      ];
     }
 
     if (filter.kind === "day") {
@@ -409,7 +443,13 @@ export default function Sidebar({
       return <p className="empty-hint">还没有笔记，按 Ctrl+N 新建第一条。</p>;
     }
 
-    return notes.map((note) => renderRow(note));
+    const status = pageStatus(notes.length, notesTotal);
+    return (
+      <>
+        {notes.map((note) => renderRow(note))}
+        {status && onLoadMore ? <ListMore status={status} busy={loadingMore} onMore={onLoadMore} /> : null}
+      </>
+    );
   }
 
   const navItems: Array<{
@@ -746,3 +786,31 @@ export default function Sidebar({
     </aside>
   );
 }
+
+/**
+ * 列表底部（perf-004）：「已显示 X / 共 Y 篇」+「加载更多」。滚到看得见它就自动加载，
+ * 按钮留着给键盘和读屏用户，也给不支持 IntersectionObserver 的环境兜底。
+ */
+function ListMore({ status, busy, onMore }: { status: string; busy: boolean; onMore: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onMoreRef = useRef(onMore);
+  onMoreRef.current = onMore;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) onMoreRef.current();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="list-more" ref={ref}>
+      <span className="list-more__status">{status}</span>
+      <button type="button" className="btn btn--small" onClick={onMore} disabled={busy}>
+        {busy ? "加载中…" : "加载更多"}
+      </button>
+    </div>
+  );
+}
+

@@ -84,6 +84,17 @@ const AI_MODES: AiMode[] = [
   "rewrite",
 ];
 
+/** 列表分页参数（perf-004）：limit 默认 200、1～1000；offset 从 0 起。不合法的值回到默认，不报错 */
+export const NOTES_PAGE = 200;
+export const NOTES_PAGE_MAX = 1000;
+function pageParams(url: URL): { limit: number; offset: number } {
+  const rawLimit = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
+  const rawOffset = Number.parseInt(url.searchParams.get("offset") ?? "", 10);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(NOTES_PAGE_MAX, rawLimit) : NOTES_PAGE;
+  const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+  return { limit, offset };
+}
+
 class HttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -313,25 +324,34 @@ export function createApi(deps: ApiDeps) {
             where.push(filter.sql);
             params.push(...filter.params);
           }
+          // 分页（perf-004）：以前写死 LIMIT 2000，超过的笔记看不到也没有提示
+          const { limit, offset } = pageParams(url);
+          const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+          const total = (db.prepare(`SELECT COUNT(*) AS c FROM notes n ${whereSql}`).get(...params) as { c: number }).c;
           const rows = db
             .prepare(
               `SELECT n.id, n.path, n.title, n.type, n.created, n.updated, n.excerpt, n.group_name AS "group"
-                 FROM notes n ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-                ORDER BY n.updated DESC, n.path LIMIT 2000`,
+                 FROM notes n ${whereSql}
+                ORDER BY n.updated DESC, n.path LIMIT ? OFFSET ?`,
             )
-            .all(...params) as NoteRow[];
-          const tagRows = db.prepare("SELECT note_id, tag FROM tags").all() as Array<{
-            note_id: string;
-            tag: string;
-          }>;
+            .all(...params, limit, offset) as NoteRow[];
+          // 只取这一页笔记的标签
           const byNote = new Map<string, string[]>();
-          for (const t of tagRows) {
-            const list = byNote.get(t.note_id) ?? [];
-            list.push(t.tag);
-            byNote.set(t.note_id, list);
+          if (rows.length > 0) {
+            const tagRows = db
+              .prepare(`SELECT note_id, tag FROM tags WHERE note_id IN (${rows.map(() => "?").join(", ")})`)
+              .all(...rows.map((row) => row.id)) as Array<{ note_id: string; tag: string }>;
+            for (const t of tagRows) {
+              const list = byNote.get(t.note_id) ?? [];
+              list.push(t.tag);
+              byNote.set(t.note_id, list);
+            }
           }
           sendJson(res, 200, {
             items: rows.map((row) => summarize(row, (byNote.get(row.id) ?? []).sort())),
+            total,
+            offset,
+            limit,
           });
           return true;
         }
@@ -698,7 +718,7 @@ export function createApi(deps: ApiDeps) {
           .prepare(
             `SELECT id, path, title, type, created, updated FROM notes
               ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-              ORDER BY created DESC, updated DESC LIMIT 2000`,
+              ORDER BY created DESC, updated DESC`,
           )
           .all(...params) as Array<{
           id: string;

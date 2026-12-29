@@ -978,6 +978,17 @@ button.group-row__toggle:focus-visible {
   color: var(--accent);
 }
 
+/* 列表底部「已显示 X / 共 Y 篇 · 加载更多」（perf-004） */
+.list-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 14px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
 .empty-hint {
   margin: 6px 10px;
   font-size: 12px;

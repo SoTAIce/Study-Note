@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.ts";
+import { appendPage, hasMore, LIST_PAGE } from "./lib/paging.ts";
 import { useConfirm } from "./components/ConfirmDialog.tsx";
 import CardsView, { useReviewSummary, type CardsIntent } from "./components/CardsView.tsx";
 import type {
@@ -92,6 +93,10 @@ export default function App() {
   /** 右栏点了整理配方（ai-002）：交给 AI 对话页开新对话发出去 */
   const [aiRequest, setAiRequest] = useState<{ text: string; nonce: number } | null>(null);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
+  /** 当前筛选下一共多少篇（perf-004 分页）；null = 还不知道 */
+  const [notesTotal, setNotesTotal] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const listOpts = useRef<NonNullable<Parameters<typeof api.listNotes>[0]>>({});
   const [tags, setTags] = useState<TagCount[]>([]);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
   const [groups, setGroups] = useState<GroupView[]>([]);
@@ -102,10 +107,10 @@ export default function App() {
   const [listsError, setListsError] = useState<string | null>(null);
   /**
    * 已有笔记的标题，预览用来淡化指向不存在笔记的双链（ui-006）。
-   * 时间流还没加载、或到了接口上限（可能不全）时不判断，宁可不标也不误标。
+   * 时间流还没加载时不判断，宁可不标也不误标。perf-004 起时间线不再封顶 2000，笔记再多也是全的。
    */
   const knownTitles = useMemo(
-    () => (statsReady && timeline.length < 2000 ? new Set(timeline.map((item) => item.title)) : undefined),
+    () => (statsReady ? new Set(timeline.map((item) => item.title)) : undefined),
     [statsReady, timeline],
   );
   const [reindexing, setReindexing] = useState(false);
@@ -357,6 +362,7 @@ export default function App() {
   async function loadList(target: Filter): Promise<void> {
     if (target.kind === "timeline" || target.kind === "day") {
       setNotes([]);
+      setNotesTotal(null);
       setListsLoading(false);
       return;
     }
@@ -374,14 +380,33 @@ export default function App() {
               : target.kind === "none"
                 ? { group: "none" }
                 : {};
-      const res = await api.listNotes(opts);
+      listOpts.current = opts;
+      const res = await api.listNotes({ ...opts, limit: LIST_PAGE });
       if (seq !== listSeq.current) return;
       setNotes(res.items);
+      setNotesTotal(res.total);
     } catch (err) {
       if (seq !== listSeq.current) return;
       setListsError(api.errorMessage(err));
     } finally {
       if (seq === listSeq.current) setListsLoading(false);
+    }
+  }
+
+  /** 左栏滚到底：再要一页（perf-004） */
+  async function loadMoreNotes(): Promise<void> {
+    if (loadingMore || listsLoading || !hasMore(notes.length, notesTotal)) return;
+    const seq = listSeq.current;
+    setLoadingMore(true);
+    try {
+      const res = await api.listNotes({ ...listOpts.current, limit: LIST_PAGE, offset: notes.length });
+      if (seq !== listSeq.current) return;
+      setNotes((prev) => appendPage(prev, res.items));
+      setNotesTotal(res.total);
+    } catch (err) {
+      if (seq === listSeq.current) showToast(`加载更多笔记失败：${api.errorMessage(err)}`, "error");
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -1676,6 +1701,9 @@ export default function App() {
       <Sidebar
         filter={filter}
         notes={notes}
+        notesTotal={notesTotal}
+        loadingMore={loadingMore}
+        onLoadMore={() => void loadMoreNotes()}
         tags={tags}
         timeline={timeline}
         loading={listsLoading}

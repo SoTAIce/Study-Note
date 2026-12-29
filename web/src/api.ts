@@ -320,10 +320,19 @@ function isAbort(err: unknown): boolean {
 
 // —— 笔记 ——
 
+/** 笔记列表一页（perf-004）：按 updated 倒序，total 是符合筛选条件的总数 */
 export function listNotes(
-  opts: { type?: NoteType; tag?: string; group?: string } = {},
-): Promise<{ items: NoteSummary[] }> {
-  return request(`/notes${query({ type: opts.type, tag: opts.tag, group: opts.group })}`);
+  opts: { type?: NoteType; tag?: string; group?: string; limit?: number; offset?: number } = {},
+): Promise<{ items: NoteSummary[]; total: number; offset: number; limit: number }> {
+  return request(
+    `/notes${query({
+      type: opts.type,
+      tag: opts.tag,
+      group: opts.group,
+      limit: opts.limit !== undefined ? String(opts.limit) : undefined,
+      offset: opts.offset ? String(opts.offset) : undefined,
+    })}`,
+  );
 }
 
 export function getNote(id: string): Promise<NoteDetail> {

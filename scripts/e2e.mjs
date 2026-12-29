@@ -2603,6 +2603,39 @@ try {
     await mobile.screenshot({ path: path.join(artifacts, "06-mobile.png") });
   });
 
+  await step("列表分页（perf-004）：一个分组 230 篇，先显示 200 篇和「已显示 200 / 共 230 篇」，滚到底自动加载出全部", async () => {
+    const created = await page.evaluate(async () => {
+      let ok = 0;
+      for (let i = 0; i < 230; i += 1) {
+        const res = await fetch("/api/notes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: `分页测试 ${i}`, body: `第 ${i} 篇`, group: "分页组" }),
+        });
+        if (res.ok) ok += 1;
+      }
+      return ok;
+    });
+    expect(created === 230, `应建出 230 篇，实际 ${created}`);
+    await page.reload();
+    const row = page.locator('.group-row[data-drop-group="分页组"] .group-row__main');
+    await row.waitFor({ timeout: 10000 });
+    await row.click();
+    const list = page.locator(".sidebar__scroller");
+    await page.locator(".list-more__status").waitFor({ timeout: 10000 });
+    expect((await page.locator(".list-more__status").textContent()) === "已显示 200 / 共 230 篇", "第一页 200 篇，提示总数");
+    expect((await list.locator(".note-row").count()) === 200, "先只渲染 200 行");
+    await page.screenshot({ path: path.join(artifacts, "43-list-paging.png") });
+    // 左栏真正滚动的是 .sidebar__body（列表区本身不滚）
+    await page.locator(".sidebar__body").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForFunction(() => document.querySelectorAll(".sidebar__scroller .note-row").length === 230, null, { timeout: 10000 });
+    expect((await page.locator(".list-more").count()) === 0, "都加载完了，底部提示消失");
+    const titles = await list.locator(".note-row__text").allTextContents();
+    expect(titles.includes("分页测试 0"), "最早建的那篇也在");
+  });
+
   await step("全程没有页面报错", async () => {
     expect(pageErrors.length === 0, `页面报错：\n  ${pageErrors.join("\n  ")}`);
   });

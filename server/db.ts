@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS notes (
   template TEXT
 );
 CREATE INDEX IF NOT EXISTS notes_updated ON notes(updated DESC);
+-- 时间线按创建时间排（perf-004）
+CREATE INDEX IF NOT EXISTS notes_created ON notes(created DESC, updated DESC);
 CREATE INDEX IF NOT EXISTS notes_title ON notes(title);
 CREATE INDEX IF NOT EXISTS notes_group ON notes(group_name);
 
