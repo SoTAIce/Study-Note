@@ -3,7 +3,8 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import * as api from "../api.ts";
 import { REWRITE_MODES } from "../api.ts";
 import type { AiConfig, AiMode } from "../api.ts";
-import ProviderSettings from "./ProviderSettings.tsx";
+// perf-005：服务商设置第一次打开才加载
+import { ProviderSettings } from "./lazy.tsx";
 import { RECIPES, type RecipeId } from "../lib/ai-recipes.ts";
 import { aiAnnouncement } from "../lib/announce.ts";
 

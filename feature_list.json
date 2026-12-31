@@ -598,13 +598,19 @@
       "area": "perf",
       "title": "前端按需加载",
       "user_visible_behavior": "AI 对话、备份面板、服务商设置在首次打开时才加载，首屏 JS 明显变小。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
         "pnpm build 输出的主包体积对比",
         "pnpm e2e 通过"
       ],
-      "evidence": [],
-      "notes": ""
+      "evidence": [
+        "2026-12-31 web/src/components/lazy.tsx：12 个只在打开时用到的页面 / 面板（AI 对话、知识简卡、连读、回收站、阅览模式、导出、历史版本、帮助、规整预览、模板管理、备份、服务商设置）改成 React.lazy + 动态 import；带 open 的面板第一次打开才挂上、之后一直挂着（关掉再开不丢状态）；页面加载时显示「加载中…」。CardsIntent / useReviewSummary 挪到 components/cards-shared.ts，App 不再为它们静态引入卡片墙。没有新增依赖",
+        "pnpm build 主包对比：拆分前 index-*.js 560057 字节（单文件）；拆分后 index-*.js 415.45 kB（gzip 132.79 kB），少约 26%，另拆出 16 个按需文件（最大 TemplatesPanel 23.3 kB）。剩下的主要是 react-dom、marked 和首屏必需的编辑页 / 左栏",
+        "浏览器实测：首屏只请求 jsx-runtime、index 两个 JS（共 414KB）；点左栏「备份」后才请求 BackupPanel、SecretNotice",
+        "测试：web/src/lib/lazy-imports.test.ts（首屏文件 App / AiPanel / RightRail / Sidebar / EditorPane 不直接 import 按需组件；lazy.tsx 每个都是动态 import）；E2E 45 步全过（备份、帮助、连读、AI 对话、阅览、模板、规整、历史等步骤都覆盖了按需加载的组件）",
+        "LANG=C.UTF-8 ./init.sh 全绿：746 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 45 步"
+      ],
+      "notes": "用户 2026-12-31 说「下一步吧」，按优先级开工。"
     },
     {
       "id": "backup-001",
@@ -1307,7 +1313,7 @@
         "LANG=C.UTF-8 ./init.sh 全绿：697 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
         "GitHub Actions run 46375813903（提交 34cb047）Ubuntu + Windows 全绿：两边日志都有 697 条测试全过和 E2E「AI 计划修复（ai-004 / ai-006）」一步、共 42 步；已并入 main"
       ],
-      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 / 5.3 / 5.4 节和建议 1、5（rewrite 标题显示文件名）。代码核实：normalizePlan 每条动作都拿磁盘原文算，同一路径第二条起执行时 baseHash 不符被判 conflict；agent-plan.test.ts「append / rewrite 的 group 也保留在计划里」断言的正是两条分开的旧行为，修复时需随行为改成断言合成后的结果。（用户 2026-11-30 批准四个一起修） 2026-12-28 审查（docs/审查报告-2026-12-28.md）结论：G1：卡片显示标题只改了服务端，界面 opLabel 仍显示路径；状态从 passing 改回 in_progress，修复归入 fix-206 / fix-207，ai-007 待真实模型复测。"
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 / 5.3 / 5.4 节和建议 1、5（rewrite 标题显示文件名）。代码核实：normalizePlan 每条动作都拿磁盘原文算，同一路径第二条起执行时 baseHash 不符被判 conflict；agent-plan.test.ts「append / rewrite 的 group 也保留在计划里」断言的正是两条分开的旧行为，修复时需随行为改成断言合成后的结果。（用户 2026-11-30 批准四个一起修） 2026-12-28 审查（docs/审查报告-2026-12-28.md）结论：G1：卡片显示标题只改了服务端，界面 opLabel 仍显示路径；状态从 passing 改回 in_progress，修复归入 fix-206 / fix-207，ai-007 待真实模型复测。 2026-12-31 用户决定不做真实模型复测（「别测了」），状态保持 in_progress。"
     },
     {
       "id": "ai-005",
@@ -1327,7 +1333,7 @@
         "LANG=C.UTF-8 ./init.sh 全绿：697 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
         "GitHub Actions run 46375813903（提交 34cb047）Ubuntu + Windows 全绿：两边日志都有 697 条测试全过和 E2E「AI 计划修复（ai-004 / ai-006）」一步、共 42 步；已并入 main"
       ],
-      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.1 节（A3）、第 6 节第 2、3 条和建议 2。打算：提示词强调标题逐字照抄、不重复；服务端把「## 小节名：…」「## 小节名（…）」清洗回「## 小节名」。（用户 2026-11-30 批准四个一起修） 2026-12-28 审查（docs/审查报告-2026-12-28.md）结论：G10：verification 写了 E2E 但没做；G7：标题清洗漏常见写法；状态从 passing 改回 in_progress，修复归入 fix-206 / fix-207，ai-007 待真实模型复测。"
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.1 节（A3）、第 6 节第 2、3 条和建议 2。打算：提示词强调标题逐字照抄、不重复；服务端把「## 小节名：…」「## 小节名（…）」清洗回「## 小节名」。（用户 2026-11-30 批准四个一起修） 2026-12-28 审查（docs/审查报告-2026-12-28.md）结论：G10：verification 写了 E2E 但没做；G7：标题清洗漏常见写法；状态从 passing 改回 in_progress，修复归入 fix-206 / fix-207，ai-007 待真实模型复测。 2026-12-31 用户决定不做真实模型复测（「别测了」），状态保持 in_progress。"
     },
     {
       "id": "ai-006",
@@ -1367,7 +1373,7 @@
         "LANG=C.UTF-8 ./init.sh 全绿：697 个单元 / 接口测试 + 四个基准 + E2E 42 步；另连跑 2 轮 E2E 全过",
         "GitHub Actions run 46375813903（提交 34cb047）Ubuntu + Windows 全绿：两边日志都有 697 条测试全过和 E2E「AI 计划修复（ai-004 / ai-006）」一步、共 42 步；已并入 main"
       ],
-      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 节问题 3、5.3 节问题 1 和建议 5。主要靠提示词；另考虑在计划卡片上列出「这批动到的笔记」，方便对照说明。（用户 2026-11-30 批准四个一起修） 2026-12-28 审查（docs/审查报告-2026-12-28.md）结论：G10：只靠提示词，效果需真实模型复测，evidence 自己也写了待复测；状态从 passing 改回 in_progress，修复归入 fix-206 / fix-207，ai-007 待真实模型复测。"
+      "notes": "来自 docs/测试报告-2026-11-29-ai-organize.md（Gemini 用 DeepSeek deepseek-chat 真机实测） 第 5.2 节问题 3、5.3 节问题 1 和建议 5。主要靠提示词；另考虑在计划卡片上列出「这批动到的笔记」，方便对照说明。（用户 2026-11-30 批准四个一起修） 2026-12-28 审查（docs/审查报告-2026-12-28.md）结论：G10：只靠提示词，效果需真实模型复测，evidence 自己也写了待复测；状态从 passing 改回 in_progress，修复归入 fix-206 / fix-207，ai-007 待真实模型复测。 2026-12-31 用户决定不做真实模型复测（「别测了」），状态保持 in_progress。"
     },
     {
       "id": "fix-201",
@@ -1597,7 +1603,7 @@
       "id": "link-003",
       "area": "fix",
       "title": "双链认 Obsidian 的 aliases（别名）",
-      "status": "in_progress",
+      "status": "passing",
       "priority": 7.5,
       "description": "文件头 aliases 里的名字也能被 [[别名]] 解析到这篇（索引、反向链接、补全、合并时改链）。目前应用只按标题解析，aliases 只是原样保留。",
       "user_visible_behavior": "从 Obsidian 搬来的笔记里用别名写的双链能点通，合并笔记时也会跟着改。",
@@ -1612,7 +1618,8 @@
         "接口：timeline 每条带 aliases；backlinks 兜底也认别名；单篇 meta 带 aliases。book.ts：目录里写别名也能对上章节（本组优先），BookNote.aliases，前端 findChapter 按别名找书内跳转。agent-plan.ts 合并：进回收站的来源的别名链接改成 [[新标题|别名]]（retargetLinks keepDisplay），留下的那篇不改",
         "前端：knownTitles 含别名（预览不淡化）；openTitle / resolveTitle 标题没对上按别名找（不新建空笔记）；[[ 补全候选含别名，显示「别名 → 标题」（completionNames）；编辑页信息行「别名：…」只读；手册 02 章补了别名一段",
         "测试：aliases.test.ts 10 条（解析 2；先有链接后建笔记补链 + 反向链接 + timeline + 搜索 + 单篇 meta；标题优先 / 删掉落回别名；同别名按路径、改 / 删别名重解析；应用改标题后别名保留且链接仍对；合并改成 [[新标题|别名]]；连读目录别名；findChapter；retargetLinks keepDisplay）；wikilink-complete.test.ts completionNames；E2E 新步骤（导入带 aliases 的笔记，[[反传]] 不淡化、点了打开且不新建、编辑页「别名：反传、BP」、反向链接里有、补全「反传 → 反向传播」，截图 44-aliases.png）",
-        "LANG=C.UTF-8 ./init.sh 全绿：744 个单元 / 接口测试、类型检查、构建、4 个基准（1 万篇首次建库 3054ms、二次启动 228ms）、E2E 45 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：744 个单元 / 接口测试、类型检查、构建、4 个基准（1 万篇首次建库 3054ms、二次启动 228ms）、E2E 45 步",
+        "GitHub Actions run 52498866460（7d2dcf1）Ubuntu + Windows 全绿，两边日志都有 aliases 测试、completionNames 和 E2E「别名（link-003）」（744 测试、E2E 45 步）；已快进并入 main"
       ],
       "notes": "fix-211 复核审查 L13 时发现。等用户决定要不要做。 用户 2026-12-29 选择做 link-003；先写设计方案。 2026-12-29 用户批准设计方案 docs/superpowers/specs/2026-12-29-wikilink-aliases-design.md。"
     }

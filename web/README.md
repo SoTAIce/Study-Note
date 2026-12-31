@@ -33,3 +33,4 @@ React 19 + Vite，无状态管理库。入口 `src/main.tsx` → `src/App.tsx`�
 - fix-211：`lib/reading.ts` 阅读位置表改成有序数组 `[id, 比例]`（`positionOf` 取值），全数字的笔记 id 不再被当成最早读的淘汰；localStorage 里旧的对象格式照样能读。
 - perf-004：`lib/paging.ts`（翻页去重、还有没有下一页、底部提示文案）；`Sidebar` 列表底部「已显示 X / 共 Y 篇 · 加载更多」（滚到看得见自动加载），时间流先渲染 300 条、滚到底再多渲染；`MarkdownTextarea` 的 `[[` 补全标题改从时间线取。左栏真正滚动的容器是 `.sidebar__body`。
 - link-003 别名：`lib/wikilink-complete.ts` 的 `completionNames`（补全候选含别名、记下指向）；`App` 的 knownTitles / openTitle / resolveTitle 认别名；`EditorPane` 信息行「别名：…」；`lib/book.ts` 的 `findChapter` 可按别名找章。
+- perf-005 按需加载：`components/lazy.tsx` 里的 12 个页面 / 面板（AI 对话、简卡、连读、回收站、阅览、导出、历史、帮助、规整、模板、备份、服务商设置）是 React.lazy 的，**在 App / AiPanel / RightRail / Sidebar / EditorPane 里要从 `./components/lazy.tsx` 引入，不要直接 import 原文件**（`lib/lazy-imports.test.ts` 会拦）。带 `open` 的面板第一次打开才挂上，之后一直挂着。简卡的 `CardsIntent` / `useReviewSummary` 在 `components/cards-shared.ts`。
