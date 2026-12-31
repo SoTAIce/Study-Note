@@ -2622,8 +2622,12 @@ try {
     await row.waitFor({ timeout: 10000 });
     await row.click();
     const list = page.locator(".sidebar__scroller");
-    await page.locator(".list-more__status").waitFor({ timeout: 10000 });
-    expect((await page.locator(".list-more__status").textContent()) === "已显示 200 / 共 230 篇", "第一页 200 篇，提示总数");
+    // 刷新后「全部笔记」也超过一页、也有这行提示：只等它出现，会读到点分组之前的旧数字，所以等到文字就是这一组的
+    const status = await page
+      .waitForFunction(() => document.querySelector(".list-more__status")?.textContent === "已显示 200 / 共 230 篇", null, { timeout: 10000 })
+      .then(() => "ok")
+      .catch(() => page.locator(".list-more__status").textContent({ timeout: 1000 }).catch(() => "没有这行提示"));
+    expect(status === "ok", `第一页 200 篇，提示总数；实际：${status}`);
     expect((await list.locator(".note-row").count()) === 200, "先只渲染 200 行");
     await page.screenshot({ path: path.join(artifacts, "43-list-paging.png") });
     // 左栏真正滚动的是 .sidebar__body（列表区本身不滚）
@@ -2637,6 +2641,9 @@ try {
   });
 
   await step("别名（link-003）：[[反传]] 指向文件头 aliases 里有「反传」的笔记：预览不淡化、点了打开它、编辑页显示别名、反向链接里有、[[ 补全显示「反传 → 反向传播」", async () => {
+    // 列表按 updated（精确到秒）排，同一秒内按路径排。机器快时上一步的 230 篇和下面两篇落在同一秒，
+    // 新笔记会排到第一页 200 篇之外而点不到：等过了这一秒再建
+    await page.waitForTimeout(1100);
     const made = await page.evaluate(async () => {
       const post = (url, body) =>
         fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
