@@ -640,13 +640,13 @@
       "area": "refactor",
       "title": "拆分 App.tsx（保存 / 导航 / 分组 / 提示拆成 hooks）",
       "user_visible_behavior": "行为不变，App.tsx 降到 500 行以内。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
         "pnpm test、pnpm e2e 全绿",
         "行为无变化"
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "用户 2026-12-31 选择做 refactor-001；改动大，先写设计方案。 方案 docs/superpowers/specs/2026-12-31-split-app-design.md 等用户批准。"
     },
     {
       "id": "refactor-002",
