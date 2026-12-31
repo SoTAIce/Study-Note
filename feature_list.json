@@ -605,12 +605,12 @@
       "area": "backup",
       "title": "备份请求批量化（先调研）",
       "user_visible_behavior": "首次全量备份在请求额度内完成，不会因为 600 次 / 30 分钟限制中断。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
         "backup 测试：请求计数"
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "用户 2026-12-31 选择做 backup-001，先调研。 2026-12-31 调研完成，方案 docs/superpowers/specs/2026-12-31-backup-request-budget-design.md 等用户批准：坚果云免费 600 / 付费 1500 次每 30 分钟；限流可能返回 503 BlockedTemporarily；现在首次备份约 3N 次请求，超过约 190 篇必被限流，快照 / 归档中断后从头重传。"
     },
     {
       "id": "refactor-001",
