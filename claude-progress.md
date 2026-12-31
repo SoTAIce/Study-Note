@@ -6,8 +6,8 @@
 
 - 仓库根目录：`Study-Note/`
 - 标准启动 / 验证：`./init.sh`（依赖 → typecheck → test → build → e2e）
-- 最近一次全绿：2026-12-29，744 个单元/接口测试 + 四个基准 + E2E 45 步（link-003 之后）；GitHub Actions run 52498866460 Ubuntu + Windows 全绿，已并入 main
-- 优先级最高的未完成功能：无新的待开工条目；ai-004 / 005 / 007 待真实模型复测；PR #1（data-002）等用户决定；srs-002、blog-001 等用户决定
+- 最近一次全绿：2026-12-31，746 个单元/接口测试 + 四个基准 + E2E 45 步（perf-005 之后，本机）；CI 结果见最新一节
+- 优先级最高的未完成功能：backup-001（15，先调研）；ai-004 / 005 / 007 用户决定不做真实模型复测（保持 in_progress）；PR #1（data-002）等用户决定；srs-002、blog-001 等用户决定
 - 当前阻塞：无
 
 ## 会话记录
@@ -479,3 +479,11 @@
 - 验证：`LANG=C.UTF-8 ./init.sh` 全绿（744 测试、四个基准、E2E 45 步）；E2E 截图 44-aliases.png 核对。
 - 风险：用户第一次启动新版本会整库重建索引（1 万篇约 3 秒）；别名区分大小写（和标题一致），从 Obsidian 搬来的 `[[bp]]` 指不到别名 `BP`。
 - CI：run 52498866460 两个平台全绿，日志核对过 link-003 的测试和 E2E 新步骤都跑了；main 快进到 7d2dcf1，link-003 标 passing。
+
+### 会话 · 2026-12-31 · perf-005 前端按需加载
+
+- 用户决定不做 ai-004 / 005 / 007 的真实模型复测（没提供 API Key，「别测了」），三条保持 in_progress 并在 notes 里注明。
+- perf-005：12 个页面 / 面板改 React.lazy（components/lazy.tsx），带 open 的面板首次打开才挂上；简卡共享的类型和 hook 挪到 cards-shared.ts。主包 560KB → 415KB（gzip 133KB），首屏实测只请求 2 个 JS。
+- 防退化：lib/lazy-imports.test.ts 拦首屏文件直接 import 按需组件。
+- 验证：`LANG=C.UTF-8 ./init.sh` 全绿（746 测试、四个基准、E2E 45 步）。
+

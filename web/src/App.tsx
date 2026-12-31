@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as api from "./api.ts";
 import { appendPage, hasMore, LIST_PAGE } from "./lib/paging.ts";
 import { useConfirm } from "./components/ConfirmDialog.tsx";
-import CardsView, { useReviewSummary, type CardsIntent } from "./components/CardsView.tsx";
+import { useReviewSummary, type CardsIntent } from "./components/cards-shared.ts";
 import type {
   BacklinksResult,
   BackupStatus,
@@ -19,16 +19,9 @@ import type { SaveStatus } from "./components/EditorPane.tsx";
 import RightRail from "./components/RightRail.tsx";
 import SearchPalette from "./components/SearchPalette.tsx";
 import CaptureModal from "./components/CaptureModal.tsx";
-import TrashView from "./components/TrashView.tsx";
 import ComposeView from "./components/ComposeView.tsx";
-import BookView from "./components/BookView.tsx";
-import AiChatPage from "./components/AiChatPage.tsx";
-import ReadingMode from "./components/ReadingMode.tsx";
-import ExportDialog from "./components/ExportDialog.tsx";
 import { downloadBlob, printHtml } from "./lib/download.ts";
 import type { ExportPrefs } from "./lib/export.ts";
-import BackupPanel from "./components/BackupPanel.tsx";
-import HistoryPanel from "./components/HistoryPanel.tsx";
 import NoteTabs from "./components/NoteTabs.tsx";
 import { isInGroup, replacePrefix } from "./lib/group-tree.ts";
 import * as groupsApi from "./groups-api.ts";
@@ -63,15 +56,27 @@ import {
   type ViewMode,
 } from "./lib/theme.ts";
 import Icon from "./components/Icon.tsx";
-import TemplatesPanel from "./components/TemplatesPanel.tsx";
 import * as templatesApi from "./templates-api.ts";
 import type { TemplatesState } from "./templates-api.ts";
 import { findTemplate, groupDefaultTemplate, isBlankOrSkeleton, sameTemplate } from "./lib/templates.ts";
 import { ARRANGE_PASTE_MIN } from "./lib/arrange.ts";
-import ArrangeDialog from "./components/ArrangeDialog.tsx";
 import ArrangeHint from "./components/ArrangeHint.tsx";
 import ImportDialog from "./components/ImportDialog.tsx";
-import HelpPanel, { type HelpTab } from "./components/HelpPanel.tsx";
+import type { HelpTab } from "./components/HelpPanel.tsx";
+// perf-005：只在打开时用到的页面和面板，按需加载
+import {
+  AiChatPage,
+  ArrangeDialog,
+  BackupPanel,
+  BookView,
+  CardsView,
+  ExportDialog,
+  HelpPanel,
+  HistoryPanel,
+  ReadingMode,
+  TemplatesPanel,
+  TrashView,
+} from "./components/lazy.tsx";
 import { isHelpKey, MANUAL_GROUP } from "./lib/help.ts";
 import { defaultImportGroup, hasImageItem, isFileDrag, pickMarkdown } from "./lib/md-import.ts";
 import "./styles/app.css";

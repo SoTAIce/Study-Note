@@ -978,6 +978,13 @@ button.group-row__toggle:focus-visible {
   color: var(--accent);
 }
 
+/* 按需加载的页面第一次打开时的占位（perf-005），通常一闪而过 */
+.lazy-loading {
+  padding: 32px;
+  font-size: 13px;
+  color: var(--text-faint);
+}
+
 /* 列表底部「已显示 X / 共 Y 篇 · 加载更多」（perf-004） */
 .list-more {
   display: flex;

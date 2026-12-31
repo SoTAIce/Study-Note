@@ -13,7 +13,9 @@ import Preview from "./Preview.tsx";
  */
 
 /** 外部要求打开的样子：从首页 / 快捷键直接开始复习，从右栏「复习这篇」带上笔记 */
-export type CardsIntent = { review: boolean; note?: { id: string; title: string }; seq: number };
+// perf-005：CardsIntent 和 useReviewSummary 挪到 cards-shared.ts，App 不用为了它们把整个卡片墙打进首屏
+export type { CardsIntent } from "./cards-shared.ts";
+import type { CardsIntent } from "./cards-shared.ts";
 
 type Props = {
   groups: string[];
@@ -503,20 +505,3 @@ function ReviewSession({
   );
 }
 
-/** 卡片墙之外用到的到期数（左栏、首页） */
-export function useReviewSummary(refreshKey: unknown): review.ReviewCounts | null {
-  const [summary, setSummary] = useState<review.ReviewCounts | null>(null);
-  useEffect(() => {
-    let alive = true;
-    review
-      .reviewSummary()
-      .then((res) => {
-        if (alive) setSummary(res);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [refreshKey]);
-  return useMemo(() => summary, [summary]);
-}

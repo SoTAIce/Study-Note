@@ -5,7 +5,8 @@ import { useConfirm } from "./ConfirmDialog.tsx";
 import { aiAnnouncement } from "../lib/announce.ts";
 import Preview from "./Preview.tsx";
 import PlanCard from "./PlanCard.tsx";
-import ProviderSettings from "./ProviderSettings.tsx";
+// perf-005：服务商设置第一次打开才加载
+import { ProviderSettings } from "./lazy.tsx";
 import { GROUP_PLACEHOLDER, NOTE_PLACEHOLDER, RECIPES, recipePrompt, type RecipeId } from "../lib/ai-recipes.ts";
 
 type Props = {
