@@ -2335,7 +2335,8 @@ try {
 
       // 打开甲，在右栏点「整理这个分组」
       await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
-      await page.locator(".note-row", { hasText: "合并甲" }).first().click();
+      // 标题要整个对上：「引用合并甲」后建，跨秒时排在前面，按包含匹配会点到它
+      await page.locator(".note-row__text", { hasText: /^合并甲$/ }).click();
       await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "合并甲", null, { timeout: 5000 });
       const aiPanel = page.locator(".ai");
       if (!(await aiPanel.isVisible())) await page.keyboard.press("Control+j");
