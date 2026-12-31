@@ -173,6 +173,10 @@ export type BackupStatus = {
   nextRunAt: string | null;
   snapshots: number;
   keepDays: number;
+  /** backup-001：最近 30 分钟用了多少次请求、额度；停在半路时什么时候接着传 */
+  requestsUsed?: number;
+  requestBudget?: number;
+  resumeAt?: string | null;
 };
 
 /** GET /api/backup/config：应用密码一律是掩码，前端拿不到明文。 */
@@ -183,6 +187,8 @@ export type BackupConfigView = {
   remoteRoot: string;
   intervalMinutes: number;
   keepDays: number;
+  /** 每 30 分钟最多请求（backup-001）；旧服务端没有 */
+  requestBudget?: number;
 };
 
 export type BackupConfigPatch = {
@@ -193,6 +199,7 @@ export type BackupConfigPatch = {
   remoteRoot?: string;
   intervalMinutes?: number;
   keepDays?: number;
+  requestBudget?: number;
 };
 
 export type SnapshotDay = {
@@ -210,6 +217,11 @@ export type BackupRunResult = {
   skipped: boolean;
   uploaded: number;
   tookMs: number;
+  /** backup-001：额度用完 / 被限流，停在半路（进度已保存） */
+  partial?: boolean;
+  remaining?: number;
+  resumeAt?: string | null;
+  stopReason?: "BUDGET" | "RATE_LIMIT";
 };
 
 /** POST /api/backup/restore：created 表示这篇原本本地已不存在（按原路径复活）。 */

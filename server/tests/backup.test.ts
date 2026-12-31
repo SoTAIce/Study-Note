@@ -506,3 +506,28 @@ test("过期快照删到一半失败：没删掉的留在清单里，下次接�
   assert.equal(dav.files.has(`${old}/backend-go/b.md`), false, "下次要接着删，不能永远留在云端");
   assert.deepEqual(service.listSnapshots().map((s) => s.day), ["2026-10-21", "2026-10-20"]);
 });
+
+test("当天新增的笔记传完 latest、传快照时被限流：下次内容没变也接着补进当天快照（data-002 + backup-001）", async () => {
+  const { dataDir, notesRoot } = makeDataDir();
+  configure(dataDir);
+  const dav = fakeWebdav();
+  let limited = false;
+  const fetchImpl = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    if (limited && init.method === "PUT" && String(input).includes("/snapshots/")) return new Response(null, { status: 429 });
+    return await dav.fetchImpl(input, init);
+  }) as typeof fetch;
+  const service = createBackupService({ dataDir, notesRoot, fetchImpl });
+  const day = (await service.run()).snapshotDay!;
+
+  fs.writeFileSync(path.join(notesRoot, "c.md"), "# C\n", "utf8");
+  limited = true;
+  const stopped = await service.run();
+  assert.equal(stopped.partial, true);
+  assert.equal(stopped.remaining, 1);
+  assert.ok(dav.files.has("latest/c.md"));
+
+  limited = false;
+  assert.equal((await service.run()).skipped, false);
+  assert.ok(dav.files.has(`snapshots/${day}/c.md`));
+  assert.equal((await service.run()).skipped, true);
+});
