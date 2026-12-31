@@ -6,7 +6,7 @@
 
 - 仓库根目录：`Study-Note/`
 - 标准启动 / 验证：`./init.sh`（依赖 → typecheck → test → build → e2e）
-- 最近一次全绿：2026-12-31，746 个单元/接口测试 + 四个基准 + E2E 45 步（perf-005 之后，本机）；CI 结果见最新一节
+- 最近一次全绿：2026-12-31，746 个单元/接口测试 + 四个基准 + E2E 45 步（perf-005 之后）；GitHub Actions run 52912956690 Ubuntu + Windows 全绿，已并入 main
 - 优先级最高的未完成功能：backup-001（15，先调研）；ai-004 / 005 / 007 用户决定不做真实模型复测（保持 in_progress）；PR #1（data-002）等用户决定；srs-002、blog-001 等用户决定
 - 当前阻塞：无
 
@@ -486,4 +486,4 @@
 - perf-005：12 个页面 / 面板改 React.lazy（components/lazy.tsx），带 open 的面板首次打开才挂上；简卡共享的类型和 hook 挪到 cards-shared.ts。主包 560KB → 415KB（gzip 133KB），首屏实测只请求 2 个 JS。
 - 防退化：lib/lazy-imports.test.ts 拦首屏文件直接 import 按需组件。
 - 验证：`LANG=C.UTF-8 ./init.sh` 全绿（746 测试、四个基准、E2E 45 步）。
-
+- CI：run 52912956690 两个平台全绿，日志核对过 lazy-imports 测试和构建体积；main 快进到 9a687db，perf-005 标 passing。

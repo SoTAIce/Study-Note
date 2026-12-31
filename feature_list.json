@@ -584,7 +584,7 @@
       "area": "perf",
       "title": "前端按需加载",
       "user_visible_behavior": "AI 对话、备份面板、服务商设置在首次打开时才加载，首屏 JS 明显变小。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "pnpm build 输出的主包体积对比",
         "pnpm e2e 通过"
@@ -594,7 +594,8 @@
         "pnpm build 主包对比：拆分前 index-*.js 560057 字节（单文件）；拆分后 index-*.js 415.45 kB（gzip 132.79 kB），少约 26%，另拆出 16 个按需文件（最大 TemplatesPanel 23.3 kB）。剩下的主要是 react-dom、marked 和首屏必需的编辑页 / 左栏",
         "浏览器实测：首屏只请求 jsx-runtime、index 两个 JS（共 414KB）；点左栏「备份」后才请求 BackupPanel、SecretNotice",
         "测试：web/src/lib/lazy-imports.test.ts（首屏文件 App / AiPanel / RightRail / Sidebar / EditorPane 不直接 import 按需组件；lazy.tsx 每个都是动态 import）；E2E 45 步全过（备份、帮助、连读、AI 对话、阅览、模板、规整、历史等步骤都覆盖了按需加载的组件）",
-        "LANG=C.UTF-8 ./init.sh 全绿：746 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 45 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：746 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 45 步",
+        "GitHub Actions run 52912956690（9a687db）Ubuntu + Windows 全绿，两边日志都有 lazy-imports 测试，构建主包 415.45 kB（746 测试、E2E 45 步）；已快进并入 main"
       ],
       "notes": "用户 2026-12-31 说「下一步吧」，按优先级开工。"
     },
