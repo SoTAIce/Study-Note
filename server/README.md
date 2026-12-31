@@ -53,3 +53,4 @@ data/notes/*.md  ──(唯一真源)──►  store.ts  ──►  indexer.ts 
 - fix-211：`agent.ts` 的 `compactRounds` 把工具调用参数也算进一轮的字数；`compactContext` 再把整段对话封顶在 `KEEP_HISTORY_CHARS`（16 万字），只在用户消息处切、最新一问起全留，`runTurn` 发给模型前用它。
 - perf-004：`GET /api/notes` 分页（`limit` 默认 200、上限 1000，`offset`），响应带 `total`；`GET /api/timeline` 不再封顶 2000（它是全部笔记的轻量元数据：首页计数、双链解析、`[[` 补全都靠它）；`notes_created` 索引。
 - link-003 别名：`parse.ts` 的 `meta.aliases`（只读）；`db.ts` 的 `aliases` 表（索引版本 7）；`indexer.ts` 解析双链「标题优先、再别名、多篇按路径」，索引 / 删除一篇时对相关链接名重新解析；别名进全文的 title 列；timeline / backlinks / 连读 / 合并都认别名。设计：`2026-12-29-wikilink-aliases-design.md`。
+- backup-001 请求额度：`backup.ts` 按滚动 30 分钟窗口给 WebDAV 请求计数（`data/backup-state.json` 的 `requests`），到 `requestBudget`（默认 550）就停下、保存进度、记 `resumeAt`，自动备份到点接着传；先传 `latest/`，快照（`complete`）和归档（`monthlyProgress`）断点续传。`webdav.ts` 把坚果云的 503 `BlockedTemporarily` 当限流。设计：`2026-12-31-backup-request-budget-design.md`。

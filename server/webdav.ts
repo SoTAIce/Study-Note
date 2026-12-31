@@ -18,7 +18,8 @@ export type WebdavSettings = {
   remoteRoot: string;
 };
 
-export type WebdavErrorCode = "AUTH" | "RATE_LIMIT" | "NOT_FOUND" | "SERVER" | "REDIRECT" | "NETWORK";
+/** BUDGET：本地的请求额度用完了，请求没发出去（backup-001） */
+export type WebdavErrorCode = "AUTH" | "RATE_LIMIT" | "NOT_FOUND" | "SERVER" | "REDIRECT" | "NETWORK" | "BUDGET";
 
 export class WebdavError extends Error {
   readonly code: WebdavErrorCode;
@@ -87,13 +88,21 @@ export function createWebdavClient(settings: WebdavSettings, fetchImpl: typeof f
       ...(options.headers ?? {}),
     };
     try {
-      return await fetchImpl(target, {
+      const res = await fetchImpl(target, {
         method,
         headers,
         body: options.body,
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
+      // 坚果云限流时回的是 503，正文写着 BlockedTemporarily / Too many requests（backup-001），不是 429
+      if (res.status === 503) {
+        const text = await res.clone().text().catch(() => "");
+        if (/BlockedTemporarily|Too many requests/i.test(text)) {
+          throw new WebdavError("RATE_LIMIT", "WebDAV 服务说请求太频繁，暂时不让访问（503），稍后自动继续", 503);
+        }
+      }
+      return res;
     } catch (err) {
       if (err instanceof WebdavError) throw err;
       const reason = err instanceof Error ? err.message : String(err);

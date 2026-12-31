@@ -609,8 +609,29 @@
       "verification": [
         "backup 测试：请求计数"
       ],
+      "evidence": [
+        "调研（2026-12-31）：坚果云帮助中心写免费版每 30 分钟 ≤600 次、付费版 ≤1500 次（help.jianguoyun.com/?p=2064，搜索摘录，本环境打不开原页面）；限流可能回 503 BlockedTemporarily（Zotero 论坛报告）。原代码首次备份约 3N 次请求，超过约 190 篇必被限流，快照 / 归档中断后从头重传，503 被当成服务器错误",
+        "server/backup.ts：请求按滚动 30 分钟窗口计数（state.requests，重启后保留），额度 requestBudget 默认 550（20～10000）；到额度时请求不发出，停下并保存进度，返回 partial / remaining / resumeAt / stopReason，状态带 requestsUsed / requestBudget / resumeAt，lastError 不记；autoRun 停在半路时到 resumeAt 就接着传、不等满间隔；先传 latest/，当天快照（complete: false）和本月归档（monthlyProgress）传一篇记一篇；过期快照清理遇额度用完留到下次；没传完的快照不列进快照列表；测试连接 / 恢复读取计数但不拦。server/webdav.ts：503 + BlockedTemporarily / Too many requests 当成 RATE_LIMIT；新错误码 BUDGET",
+        "前端：BackupPanel 设置里「每 30 分钟最多请求」（550 免费版推荐 / 1400 付费版），状态多一行「请求额度」（用了几次、停在半路时何时接着传），立即备份停在半路时提示原因、这次传了几篇、还剩多少、何时继续（lib/backup-budget.ts）；手册 11 章补了一段",
+        "测试：backup-budget.test.ts 5 条（默认 550 与夹值；300 篇额度 550：第一个窗口正好 550 次且 latest 全部传完、窗口内不再发请求、重启后计数保留、30 分钟后接着传完且同一文件不传两遍、快照和归档各 300、之后没变化 0 请求；额度够时一次传完；503 BlockedTemporarily 停在半路不记错误、30 分钟后续传不重传；测试连接计数）；原有 backup / backup-http 20 条照过；lib/backup-budget.test.ts 3 条（文案、选项、前后端默认值一致）；E2E 新步骤：本机假 WebDAV + 额度 20，界面立即备份停在半路、提示与状态行正确、假 WebDAV 收到的请求 ≤ 20（截图 45-backup-budget.png）",
+        "LANG=C.UTF-8 ./init.sh 全绿：754 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 46 步"
+      ],
+      "notes": "用户 2026-12-31 选择做 backup-001，先调研。 2026-12-31 调研完成，方案 docs/superpowers/specs/2026-12-31-backup-request-budget-design.md 等用户批准：坚果云免费 600 / 付费 1500 次每 30 分钟；限流可能返回 503 BlockedTemporarily；现在首次备份约 3N 次请求，超过约 190 篇必被限流，快照 / 归档中断后从头重传。 用户 2026-12-31 批准方案。"
+    },
+    {
+      "id": "backup-002",
+      "area": "backup",
+      "title": "快照 / 归档用 WebDAV COPY 一次复制整个目录（要真实坚果云验证）",
+      "status": "not_started",
+      "priority": 15.5,
+      "description": "每天第一次备份的全量快照、每月归档现在逐篇 PUT（N 次请求）。WebDAV 的 COPY latest/ → snapshots/<日期>/ 一次请求就能复制整个目录；坚果云支不支持 Depth: infinity 的 COPY 不确定，要用真实账号试。支持的话每天 / 每月从 N 次降到 1 次，不支持就保持现状。",
+      "user_visible_behavior": "笔记很多时，每天的第一次备份也只用很少的请求。",
+      "verification": [
+        "backup 测试：COPY 成功时 1 次请求、失败时退回逐篇",
+        "真实坚果云账号手动验证"
+      ],
       "evidence": [],
-      "notes": "用户 2026-12-31 选择做 backup-001，先调研。 2026-12-31 调研完成，方案 docs/superpowers/specs/2026-12-31-backup-request-budget-design.md 等用户批准：坚果云免费 600 / 付费 1500 次每 30 分钟；限流可能返回 503 BlockedTemporarily；现在首次备份约 3N 次请求，超过约 190 篇必被限流，快照 / 归档中断后从头重传。"
+      "notes": "backup-001 方案里提出，本环境连不上坚果云，等用户用真实账号验证后再决定。"
     },
     {
       "id": "refactor-001",

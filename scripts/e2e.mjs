@@ -2680,6 +2680,46 @@ try {
     await page.keyboard.press("Escape");
   });
 
+  await step("备份请求额度（backup-001）：额度 20 次时立即备份停在半路，面板说清还剩多少、什么时候接着传，假 WebDAV 收到的请求不超过 20 次", async () => {
+    // 本机的假 WebDAV（只监听 127.0.0.1）：记请求数，MKCOL / PUT 都回成功
+    let davRequests = 0;
+    const dav = http.createServer((req, res) => {
+      davRequests += 1;
+      req.resume();
+      req.on("end", () => {
+        res.statusCode = req.method === "MKCOL" ? 201 : req.method === "PROPFIND" ? 207 : 201;
+        res.end();
+      });
+    });
+    await new Promise((resolve) => dav.listen(0, "127.0.0.1", resolve));
+    try {
+      const davUrl = `http://127.0.0.1:${dav.address().port}/dav/`;
+      const saved = await page.evaluate(async (url) => {
+        const res = await fetch("/api/backup/config", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url, account: "e2e", password: "e2e-pass", remoteRoot: "study-notes", requestBudget: 20 }),
+        });
+        return res.json();
+      }, davUrl);
+      expect(saved.requestBudget === 20, `额度应存成 20：${JSON.stringify(saved)}`);
+      await page.getByRole("button", { name: /^WebDAV 备份/ }).click();
+      const panel = page.getByRole("dialog", { name: "WebDAV 备份" });
+      await panel.waitFor({ timeout: 5000 });
+      await panel.getByRole("button", { name: "立即备份" }).click();
+      const message = panel.locator(".backup-ok[role=status]");
+      await message.waitFor({ timeout: 15000 });
+      const text = await message.textContent();
+      expect(/请求额度用完了：这次传了 \d+ 篇，还剩 \d+ 个文件，进度已保存，.*自动接着传/.test(text), `提示应说清停在半路：${text}`);
+      await page.waitForFunction(() => /用了 20 \/ 20 次，上次停在半路/.test(document.querySelector(".backup-facts")?.textContent ?? ""), null, { timeout: 5000 });
+      expect(davRequests <= 20, `假 WebDAV 收到 ${davRequests} 次请求，超过了额度 20`);
+      await page.screenshot({ path: path.join(artifacts, "45-backup-budget.png") });
+      await panel.getByRole("button", { name: "关闭备份面板" }).click();
+    } finally {
+      dav.close();
+    }
+  });
+
   await step("全程没有页面报错", async () => {
     expect(pageErrors.length === 0, `页面报错：\n  ${pageErrors.join("\n  ")}`);
   });

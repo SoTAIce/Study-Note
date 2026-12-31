@@ -5,6 +5,7 @@ import type { BackupConfigView, BackupStatus, SnapshotDay, SnapshotFile } from "
 import Preview from "./Preview.tsx";
 import SecretNotice from "./SecretNotice.tsx";
 import { clockTime, dayKey, relativeTime, todayKey } from "../lib/time.ts";
+import { budgetLine, budgetOptions, DEFAULT_BUDGET, runMessage as describeRun } from "../lib/backup-budget.ts";
 
 type Props = {
   open: boolean;
@@ -116,6 +117,7 @@ export default function BackupPanel({ open, onClose, localPaths, openNote, onRes
   const [remoteRoot, setRemoteRoot] = useState(DEFAULT_CONFIG.remoteRoot);
   const [intervalMinutes, setIntervalMinutes] = useState(DEFAULT_CONFIG.intervalMinutes);
   const [keepDays, setKeepDays] = useState(DEFAULT_CONFIG.keepDays);
+  const [requestBudget, setRequestBudget] = useState(DEFAULT_BUDGET);
   const [configLoading, setConfigLoading] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -177,6 +179,7 @@ export default function BackupPanel({ open, onClose, localPaths, openNote, onRes
       setRemoteRoot(view.remoteRoot || DEFAULT_CONFIG.remoteRoot);
       setIntervalMinutes(view.intervalMinutes || DEFAULT_CONFIG.intervalMinutes);
       setKeepDays(view.keepDays || DEFAULT_CONFIG.keepDays);
+      setRequestBudget(view.requestBudget || DEFAULT_BUDGET);
     } catch (err) {
       setConfigError(api.errorMessage(err));
     } finally {
@@ -260,11 +263,8 @@ export default function BackupPanel({ open, onClose, localPaths, openNote, onRes
     setRunMessage(null);
     try {
       const res = await api.runBackup();
-      setRunMessage(
-        res.skipped
-          ? "没有变化，跳过上传（0 请求）"
-          : `已上传 ${res.uploaded} 篇，用时 ${Math.max(1, Math.round(res.tookMs / 1000))} 秒`,
-      );
+      // backup-001：额度用完 / 被限流时停在半路，说清还剩多少、什么时候接着传
+      setRunMessage(describeRun(res, res.resumeAt ? `${formatNextRun(res.resumeAt)} ` : "稍后"));
       // 备份可能生成了今天的新快照 / 清了过期快照：缓存的快照列表作废
       setSnapshots(null);
       setFilesByDay({});
@@ -300,6 +300,7 @@ export default function BackupPanel({ open, onClose, localPaths, openNote, onRes
       remoteRoot: remoteRoot.trim() || DEFAULT_CONFIG.remoteRoot,
       intervalMinutes,
       keepDays,
+      requestBudget,
     };
     // 空密码 = 不改：掩码串不能回传，否则真密码会被覆盖成 ••••••••
     if (password.trim()) patch.password = password.trim();
@@ -467,6 +468,13 @@ export default function BackupPanel({ open, onClose, localPaths, openNote, onRes
             <dd>{formatNextRun(status?.nextRunAt ?? null)}</dd>
           </div>
           <div className="backup-facts__row">
+            <dt>请求额度</dt>
+            <dd>
+              {budgetLine(status?.requestsUsed, status?.requestBudget)}
+              {status?.resumeAt ? `，上次停在半路，${formatNextRun(status.resumeAt)} 接着传` : ""}
+            </dd>
+          </div>
+          <div className="backup-facts__row">
             <dt>云端快照</dt>
             <dd>{status ? `${status.snapshots} 份 · 保留 ${status.keepDays} 天` : "—"}</dd>
           </div>
@@ -609,8 +617,20 @@ export default function BackupPanel({ open, onClose, localPaths, openNote, onRes
           </label>
         </div>
 
+        <label className="field">
+          <span>每 30 分钟最多请求</span>
+          <select value={String(requestBudget)} onChange={(event) => setRequestBudget(Number(event.target.value))}>
+            {budgetOptions(requestBudget).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <p className="settings__tip">
-          免费版限制每 30 分钟 600 次请求，所以默认每 1 小时一次；保存笔记本身不会触发备份。
+          坚果云免费版限制每 30 分钟 600 次请求（付费版 1500 次），所以默认每 1 小时一次；保存笔记本身不会触发备份。
+          笔记很多时第一次备份会分几段传完：额度用完就先停下、记好进度，额度恢复后自动接着传。
         </p>
 
         {configError ? (

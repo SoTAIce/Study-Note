@@ -1426,6 +1426,7 @@ export function createApi(deps: ApiDeps) {
             remoteRoot: typeof payload.remoteRoot === "string" ? payload.remoteRoot.trim() : undefined,
             intervalMinutes: payload.intervalMinutes as number | undefined,
             keepDays: payload.keepDays as number | undefined,
+            requestBudget: payload.requestBudget as number | undefined,
             password: typeof payload.password === "string" ? payload.password : undefined,
           });
           backup.invalidate();
