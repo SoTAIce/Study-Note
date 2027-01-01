@@ -5,6 +5,9 @@ import { useLists } from "./app/use-lists.ts";
 import { useEditor } from "./app/use-editor.ts";
 import { useGroupActions } from "./app/use-group-actions.ts";
 import { useLiveSync } from "./app/use-live-sync.ts";
+import { useShortcuts } from "./app/use-shortcuts.ts";
+import { useMdImport } from "./app/use-md-import.ts";
+import { useReadingNav } from "./app/use-reading-nav.ts";
 import type { Screen } from "./app/types.ts";
 import { useConfirm } from "./components/ConfirmDialog.tsx";
 import { useReviewSummary, type CardsIntent } from "./components/cards-shared.ts";
@@ -238,10 +241,6 @@ export default function App() {
   const [arrangeHint, setArrangeHint] = useState<{ template: string | null } | null>(null);
   /** 帮助面板（help-001）：打开时停在哪个页签；null = 关着 */
   const [helpOpen, setHelpOpen] = useState<HelpTab | null>(null);
-  /** 拖文件进窗口时的遮罩（import-001）：group = 指针下的项目（左栏分组行、连读页），null = 任意处 */
-  const [dropHint, setDropHint] = useState<{ group: string | null } | null>(null);
-  /** 拖进来的 .md，等人在框里确认 */
-  const [importing, setImporting] = useState<{ fileName: string; content: string; skipped: number; initialGroup: string | null } | null>(null);
   /** 自己刚删掉的笔记：推送通道随后会报「被删了」，那是自己的回声，不再去读它（读了只会 404） */
   const selfDeletedRef = useRef(new Set<string>());
   /** 规整前文件头里的模板名：「撤销 AI 改写」时一起还原（undefined = 这次替换没动模板） */
@@ -269,6 +268,8 @@ export default function App() {
   // 连读（book-001）：正在读哪个分组；外部改了笔记时递增 bookTick 让连读整本重取
   const [bookGroup, setBookGroup] = useState<string | null>(null);
   const [bookTick, setBookTick] = useState(0);
+  // —— 拖 .md 进窗口导入（import-001，refactor-001：useMdImport） ——
+  const { dropHint, importing, setImporting } = useMdImport({ filter, bookGroup: screen === "book" ? bookGroup : null, showToast });
   /** 整理配方（ai-002）：先存盘，带上当前笔记的路径、标题、分组，切到 AI 对话页开新对话 */
   async function runRecipe(id: RecipeId): Promise<void> {
     const note = currentRef.current;
@@ -317,8 +318,6 @@ export default function App() {
   }
 
   // —— 外部编辑同步（sync-001）：订阅只建一次，处理函数每次渲染更新，避免闭包拿到旧状态 ——
-  /** 只挂一次的事件监听里调用最新的 doSave */
-  const doSaveRef = useRef<() => Promise<boolean>>(async () => true);
   // —— 外部编辑同步（sync-001）+「应用已更新」提示（refactor-001：useLiveSync） ——
   const { appUpdated, setAppUpdated, subscribeChanges } = useLiveSync({
     filter,
@@ -623,8 +622,6 @@ export default function App() {
     }
   }
 
-  doSaveRef.current = doSave;
-
   // —— 导出 PDF（export-001） ——
   async function exportCurrent(prefs: ExportPrefs): Promise<string | null> {
     const id = exportTarget?.id ?? noteIdRef.current;
@@ -758,246 +755,42 @@ export default function App() {
     showToast("已插入 AI 建议，Ctrl+Z 可撤回", "ok");
   }
 
-  // —— 快捷键 ——
-  const keyContext = useRef({
-    modalOpen: false,
-    openPalette: () => undefined as void,
-    openCapture: () => undefined as void,
-    createNote: () => undefined as void,
-    saveNow: () => undefined as void,
-    focusAi: () => undefined as void,
-    togglePreview: () => undefined as void,
-    openHistory: () => undefined as void,
-    toggleSidebar: () => undefined as void,
-    dialogOpen: false,
-    openReview: () => undefined as void,
+  // —— 快捷键与窗口级监听（refactor-001：useShortcuts） ——
+  useShortcuts({
+    keys: {
+      modalOpen:
+        paletteOpen || captureOpen || previewFull || exportOpen || backupOpen || historyOpen || !!templatesPanel || !!arrange || !!helpOpen || screen === "ai",
+      // 收左栏只在真的有弹窗时不响应（AI 对话页也能收）
+      dialogOpen: paletteOpen || captureOpen || previewFull || exportOpen || backupOpen || historyOpen || !!templatesPanel || !!arrange || !!helpOpen,
+      toggleSidebar,
+      openReview: () => openCards(true),
+      openPalette: () => setPaletteOpen(true),
+      openCapture: () => setCaptureOpen(true),
+      createNote: () => void openCompose(),
+      saveNow: () => void doSave(),
+      focusAi: () => {
+        setRailOpen(true);
+        setAiFocusSignal((value) => value + 1);
+      },
+      togglePreview: () => {
+        if (screen !== "notes" || !current) return;
+        setPreviewFull((value) => !value);
+      },
+      openHistory: () => {
+        if (!current) return;
+        openHistory();
+      },
+    },
+    navOpen,
+    setNavOpen,
+    setHelpOpen,
+    doSave,
+    dirtyRef,
+    conflictRef,
   });
-  keyContext.current = {
-    modalOpen:
-      paletteOpen || captureOpen || previewFull || exportOpen || backupOpen || historyOpen || !!templatesPanel || !!arrange || !!helpOpen || screen === "ai",
-    // 收左栏只在真的有弹窗时不响应（AI 对话页也能收）
-    dialogOpen: paletteOpen || captureOpen || previewFull || exportOpen || backupOpen || historyOpen || !!templatesPanel || !!arrange || !!helpOpen,
-    toggleSidebar,
-    openReview: () => openCards(true),
-    openPalette: () => setPaletteOpen(true),
-    openCapture: () => setCaptureOpen(true),
-    createNote: () => void openCompose(),
-    saveNow: () => void doSave(),
-    focusAi: () => {
-      setRailOpen(true);
-      setAiFocusSignal((value) => value + 1);
-    },
-    togglePreview: () => {
-      if (screen !== "notes" || !current) return;
-      setPreviewFull((value) => !value);
-    },
-    openHistory: () => {
-      if (!current) return;
-      openHistory();
-    },
-  };
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent): void {
-      const action = resolveKey(event);
-      if (!action) return;
-      const context = keyContext.current;
-      if (action === "sidebar") {
-        if (context.dialogOpen || document.querySelector('[aria-modal="true"]')) return;
-        event.preventDefault();
-        context.toggleSidebar();
-        return;
-      }
-      if (context.modalOpen) return;
-      event.preventDefault();
-      switch (action) {
-        case "search":
-          context.openPalette();
-          break;
-        case "new":
-          context.createNote();
-          break;
-        case "save":
-          context.saveNow();
-          break;
-        case "ai":
-          context.focusAi();
-          break;
-        case "capture":
-          context.openCapture();
-          break;
-        case "preview":
-          context.togglePreview();
-          break;
-        case "history":
-          context.openHistory();
-          break;
-        case "review":
-          context.openReview();
-          break;
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  useEffect(() => {
-    if (!navOpen) return;
-    function onKey(event: KeyboardEvent): void {
-      if (event.key === "Escape") setNavOpen(false);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [navOpen]);
-
-  // 自动保存间隔变长后（perf-001），切走窗口或标签页时立刻把没存的存掉
-  useEffect(() => {
-    function flush(): void {
-      if (dirtyRef.current && !conflictRef.current) void doSaveRef.current();
-    }
-    function onVisibility(): void {
-      if (document.visibilityState === "hidden") flush();
-    }
-    window.addEventListener("blur", flush);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.removeEventListener("blur", flush);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, []);
-
-  // —— 按 ? 打开速查表（help-001）：不在输入框里、没开着别的弹窗时 ——
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent): void {
-      const target = event.target as HTMLElement | null;
-      const typing = Boolean(target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)));
-      if (!isHelpKey(event, typing) || keyContext.current.dialogOpen) return;
-      event.preventDefault();
-      setHelpOpen("cheat");
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  // —— 拖 .md 进窗口导入（import-001）：窗口任意处都能松手；指针下是项目就预选它 ——
-  const dropCtxRef = useRef({ filter, bookGroup: screen === "book" ? bookGroup : null });
-  dropCtxRef.current = { filter, bookGroup: screen === "book" ? bookGroup : null };
-  const notifyRef = useRef(showToast);
-  notifyRef.current = showToast;
-  useEffect(() => {
-    const groupUnder = (target: EventTarget | null): string | null =>
-      (target instanceof Element ? target.closest<HTMLElement>("[data-drop-group]")?.dataset.dropGroup : undefined) ?? null;
-    /** 拖着图片停在正文框上：交给正文框插图 */
-    const imageOnTextarea = (event: DragEvent): boolean =>
-      event.target instanceof Element &&
-      event.target.closest("textarea") !== null &&
-      hasImageItem(Array.from(event.dataTransfer?.items ?? []));
-    function onDragOver(event: DragEvent): void {
-      if (!event.dataTransfer || !isFileDrag(Array.from(event.dataTransfer.types))) return;
-      if (imageOnTextarea(event)) {
-        setDropHint(null);
-        return;
-      }
-      // 不拦下的话浏览器会直接打开这个文件，把应用页面换掉
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "copy";
-      const group = groupUnder(event.target);
-      setDropHint((current) => (current && current.group === group ? current : { group }));
-    }
-    function onDragLeave(event: DragEvent): void {
-      // 离开整个窗口时 relatedTarget 是 null
-      if (event.relatedTarget === null) setDropHint(null);
-    }
-    async function onDrop(event: DragEvent): Promise<void> {
-      setDropHint(null);
-      if (event.defaultPrevented || !event.dataTransfer || !isFileDrag(Array.from(event.dataTransfer.types))) return;
-      event.preventDefault();
-      const pick = pickMarkdown(Array.from(event.dataTransfer.files));
-      if (pick.rejected) {
-        notifyRef.current(pick.rejected, "error");
-        return;
-      }
-      if (!pick.md) return;
-      if (pick.md.size > 2 * 1024 * 1024) {
-        notifyRef.current(`《${pick.md.name}》超过 2MB，不能导入`, "error");
-        return;
-      }
-      const dropGroup = groupUnder(event.target);
-      let content: string;
-      try {
-        content = await pick.md.text();
-      } catch {
-        notifyRef.current(`读不了《${pick.md.name}》`, "error");
-        return;
-      }
-      if (content.includes("\uFFFD")) {
-        notifyRef.current(`《${pick.md.name}》不是 UTF-8 编码（读出来有乱码），先另存为 UTF-8 再导入`, "error");
-        return;
-      }
-      setImporting({
-        fileName: pick.md.name,
-        content,
-        skipped: pick.skipped,
-        initialGroup: defaultImportGroup({ dropGroup, ...dropCtxRef.current }),
-      });
-    }
-    const drop = (event: DragEvent) => void onDrop(event);
-    window.addEventListener("dragover", onDragOver);
-    window.addEventListener("dragleave", onDragLeave);
-    window.addEventListener("drop", drop);
-    return () => {
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", drop);
-    };
-  }, []);
-
-  useEffect(() => {
-    function onBeforeUnload(event: BeforeUnloadEvent): void {
-      if (!dirtyRef.current) return;
-      event.preventDefault();
-      event.returnValue = "";
-    }
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
-
-  // —— 阅览模式的上一篇 / 下一篇：按中间列表当前的顺序 ——
-  const readingIds = neighbors(
-    notes.map((note) => note.id),
-    current?.id ?? null,
-  );
-  const titleOf = (id: string | null) => {
-    const found = id ? notes.find((note) => note.id === id) : undefined;
-    return found ? { id: found.id, title: found.title || "无标题" } : null;
-  };
-  const readingNeighbors = { prev: titleOf(readingIds.prev), next: titleOf(readingIds.next) };
-  /** 分屏右栏那篇的上一篇 / 下一篇（同样按中间列表的顺序） */
-  const readingNeighborsOf = (id: string) => {
-    const around = neighbors(
-      notes.map((note) => note.id),
-      id,
-    );
-    return { prev: titleOf(around.prev), next: titleOf(around.next) };
-  };
-  /**
-   * 双链标题 → 笔记 id，找不到不新建：先查已经载入的列表（和 openTitle 一样），
-   * 没有（中间列表正筛着别的）再按标题搜一次服务端，只认标题完全一样的。
-   */
-  const resolveTitle = async (wanted: string): Promise<string | null> => {
-    const local = (
-      timeline.find((item) => item.title === wanted) ??
-      notes.find((item) => item.title === wanted) ??
-      timeline.find((item) => item.aliases?.includes(wanted))
-    )?.id;
-    if (local) return local;
-    try {
-      const found = await api.searchNotes(wanted, { limit: 20 });
-      return found.items.find((item) => item.title === wanted)?.id ?? null;
-    } catch {
-      return null;
-    }
-  };
+  // —— 阅览模式的上一篇 / 下一篇、双链标题找笔记（refactor-001：useReadingNav） ——
+  const { readingNeighbors, readingNeighborsOf, resolveTitle } = useReadingNav(notes, timeline, current?.id ?? null);
 
   // —— 渲染 ——
   const railVisible = railOpen && screen === "notes" && current !== null;
