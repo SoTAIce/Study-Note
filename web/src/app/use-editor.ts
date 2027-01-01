@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "../api.ts";
 import type { BacklinksResult, ConflictInfo, NoteDetail, NoteSummary, TimelineItem } from "../api.ts";
 import type { SaveStatus } from "../components/EditorPane.tsx";
 import { closeNoteTab, renameNoteTab, upsertNoteTab, type NoteTab } from "../lib/note-tabs.ts";
-import { autosaveDelay, patchTimeline, refreshAfterSave } from "../lib/save-plan.ts";
+import { autosaveDelay, echoKey, patchTimeline, refreshAfterSave } from "../lib/save-plan.ts";
 import type { Screen } from "./types.ts";
 import type { ToastKind } from "./use-toast.ts";
 
@@ -19,8 +19,6 @@ export type EditorDeps = {
   setNotes: (update: (prev: NoteSummary[]) => NoteSummary[]) => void;
   setTimeline: (update: (prev: TimelineItem[]) => TimelineItem[]) => void;
   refreshSidebar: () => Promise<TimelineItem[] | null>;
-  /** 自己保存过的版本，推送通道里再看到就是回声（外部编辑同步用） */
-  rememberOwnSave: (id: string, hash: string) => void;
   /** 换篇 / 清空编辑器时收起编辑器以外的东西；closePreview：清空时连全屏预览一起关 */
   resetNoteUi: (closePreview: boolean) => void;
 };
@@ -150,7 +148,7 @@ export function useEditor(deps: EditorDeps) {
         }
 
         // 期间已经切换了笔记：这次结果只更新列表，不碰当前草稿。
-        deps.rememberOwnSave(saved.id, saved.hash);
+        rememberOwnSave(saved.id, saved.hash);
         if (noteIdRef.current === snapshot.id) {
           hashRef.current = saved.hash;
           const stillDirty =
@@ -406,6 +404,28 @@ export function useEditor(deps: EditorDeps) {
     }
   }
 
+  /** 自己保存过的版本（id:hash），推送通道里再看到就是回声，不刷新（perf-001）；外部编辑同步读它 */
+  const ownSavesRef = useRef<string[]>([]);
+  function rememberOwnSave(id: string, hash: string): void {
+    ownSavesRef.current = [...ownSavesRef.current, echoKey(id, hash)].slice(-20);
+  }
+
+  // 换了一篇：恢复这篇上次离开时的光标和滚动位置；没记过就从头开始
+  const currentId = current?.id ?? null;
+  useLayoutEffect(() => {
+    const ta = textareaRef.current;
+    if (!currentId || !ta) return;
+    const saved = viewStateRef.current.get(currentId);
+    const length = ta.value.length;
+    if (saved) {
+      ta.setSelectionRange(Math.min(saved.start, length), Math.min(saved.end, length));
+      ta.scrollTop = saved.top;
+    } else {
+      ta.setSelectionRange(0, 0);
+      ta.scrollTop = 0;
+    }
+  }, [currentId]);
+
   return {
     current,
     setCurrent,
@@ -454,6 +474,7 @@ export function useEditor(deps: EditorDeps) {
     openNote,
     goHome,
     closeTab,
+    ownSavesRef,
     refreshCurrentNote,
     resolveOverwrite,
     resolveReload,

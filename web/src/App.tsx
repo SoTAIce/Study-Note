@@ -4,6 +4,7 @@ import { useToast } from "./app/use-toast.ts";
 import { useLists } from "./app/use-lists.ts";
 import { useEditor } from "./app/use-editor.ts";
 import { useGroupActions } from "./app/use-group-actions.ts";
+import { useLiveSync } from "./app/use-live-sync.ts";
 import type { Screen } from "./app/types.ts";
 import { useConfirm } from "./components/ConfirmDialog.tsx";
 import { useReviewSummary, type CardsIntent } from "./components/cards-shared.ts";
@@ -130,7 +131,6 @@ export default function App() {
     setNotes,
     setTimeline,
     refreshSidebar,
-    rememberOwnSave,
     resetNoteUi,
   });
   const {
@@ -181,6 +181,7 @@ export default function App() {
     openNote,
     goHome,
     closeTab,
+    ownSavesRef,
     refreshCurrentNote,
     resolveOverwrite,
     resolveReload,
@@ -225,8 +226,6 @@ export default function App() {
     hashRef,
     refreshCurrentNote,
   });
-  /** 服务已经是新版本、这一页还是旧界面（repo-003） */
-  const [appUpdated, setAppUpdated] = useState(false);
 
   // —— 新建页 / AI 整篇替换的撤销 ——
   const [composeBusy, setComposeBusy] = useState(false);
@@ -318,22 +317,37 @@ export default function App() {
   }
 
   // —— 外部编辑同步（sync-001）：订阅只建一次，处理函数每次渲染更新，避免闭包拿到旧状态 ——
-  const filterRef = useRef(filter);
-  const liveRefreshTimer = useRef<number | null>(null);
-  /** 自己保存过的版本（id:hash），推送通道里再看到就是回声，不刷新（perf-001） */
-  const ownSavesRef = useRef<string[]>([]);
   /** 只挂一次的事件监听里调用最新的 doSave */
   const doSaveRef = useRef<() => Promise<boolean>>(async () => true);
-  const externalCheckRef = useRef<Promise<void>>(Promise.resolve());
-  const liveHandlersRef = useRef<{ onChanges: (changes: NoteChange[]) => void; onResync: () => void } | null>(null);
-  /** 阅览模式的右栏（read-002）也要知道哪篇变了：null = 整体重新同步 */
-  const liveListenersRef = useRef(new Set<(changes: NoteChange[] | null) => void>());
-  const subscribeChanges = useCallback((listener: (changes: NoteChange[] | null) => void) => {
-    liveListenersRef.current.add(listener);
-    return () => {
-      liveListenersRef.current.delete(listener);
-    };
-  }, []);
+  // —— 外部编辑同步（sync-001）+「应用已更新」提示（refactor-001：useLiveSync） ——
+  const { appUpdated, setAppUpdated, subscribeChanges } = useLiveSync({
+    filter,
+    showToast,
+    setBookTick,
+    selfDeletedRef,
+    loadList,
+    refreshSidebar,
+    setNoteTabs,
+    setCurrent,
+    setConflict,
+    setSaveStatus,
+    setDraft,
+    setSaveError,
+    loadBacklinks,
+    clearEditor,
+    openNote,
+    noteIdRef,
+    savePromiseRef,
+    hashRef,
+    dirtyRef,
+    conflictRef,
+    currentRef,
+    saveTimer,
+    textareaRef,
+    draftRef,
+    noteTabsRef,
+    ownSavesRef,
+  });
 
   useEffect(() => {
     // 读不到（旧服务端、templates.json 写坏了）就当没有模板：新建页照常能用，面板里会显示原因；
@@ -342,21 +356,6 @@ export default function App() {
       setTemplates(null);
       showToast(`笔记模板读不出来：${api.errorMessage(err)}。新建笔记先不套用模板，修好 data/templates.json 后刷新`, "error");
     });
-  }, []);
-  useEffect(() => {
-    filterRef.current = filter;
-  }, [filter]);
-  useEffect(() => {
-    const stop = connectLive({
-      onChanges: (changes) => liveHandlersRef.current?.onChanges(changes),
-      onResync: () => liveHandlersRef.current?.onResync(),
-      // 服务换成了新版本（repo-003）：这一页还是旧界面，提示刷新
-      onStamp: (stamp) => setAppUpdated(needsReload(__APP_STAMP__, stamp)),
-    });
-    return () => {
-      stop();
-      if (liveRefreshTimer.current !== null) window.clearTimeout(liveRefreshTimer.current);
-    };
   }, []);
 
 
@@ -624,194 +623,7 @@ export default function App() {
     }
   }
 
-  // —— 外部编辑同步（sync-001，见 docs/superpowers/specs/2026-11-13-external-edit-sync-design.md） ——
-
-  /** 左栏、统计、标签页标题：300ms 防抖后整体刷新一次 */
-  function scheduleLiveRefresh(): void {
-    if (liveRefreshTimer.current !== null) window.clearTimeout(liveRefreshTimer.current);
-    liveRefreshTimer.current = window.setTimeout(() => {
-      liveRefreshTimer.current = null;
-      void loadList(filterRef.current);
-      void refreshSidebar().then((items) => {
-        if (items) setNoteTabs((tabs) => syncNoteTabTitles(tabs, items));
-      });
-    }, 300);
-  }
-
-  /** 当前这篇在外面可能变了：排队执行，前一次检查没完不开始下一次 */
-  function queueExternalCheck(): void {
-    externalCheckRef.current = externalCheckRef.current.then(checkCurrentNoteExternally).catch(() => {});
-  }
-
-  async function fetchIfExists(id: string): Promise<NoteDetail | null> {
-    try {
-      return await api.getNote(id);
-    } catch (err) {
-      if (api.isNotFound(err)) return null;
-      throw err;
-    }
-  }
-
-  async function checkCurrentNoteExternally(): Promise<void> {
-    const id = noteIdRef.current;
-    if (!id || selfDeletedRef.current.has(id)) return;
-    // 自己的保存还在路上：等它落地，hashRef 更新后再比，免得把回声当成外部修改
-    if (savePromiseRef.current) await savePromiseRef.current.catch(() => false);
-    if (noteIdRef.current !== id) return;
-
-    let detail: NoteDetail | null;
-    try {
-      detail = await fetchIfExists(id);
-      if (!detail) {
-        await new Promise((resolve) => window.setTimeout(resolve, DELETE_CONFIRM_MS));
-        if (noteIdRef.current !== id) return;
-        detail = await fetchIfExists(id);
-      }
-    } catch {
-      return; // 读不到（网络等）就不动编辑器，下一次变化或重连会再查
-    }
-    if (noteIdRef.current !== id) return;
-
-    const decision = decideExternalChange({
-      found: detail !== null,
-      diskHash: detail?.hash ?? "",
-      localHash: hashRef.current,
-      dirty: dirtyRef.current,
-      inConflict: conflictRef.current,
-    });
-    if (decision === "ignore") {
-      // 内容没变但可能被移动了：只更新路径
-      if (detail && currentRef.current && detail.relPath !== currentRef.current.relPath) {
-        setCurrent((prev) => (prev && prev.id === detail!.id ? { ...prev, relPath: detail!.relPath } : prev));
-      }
-      return;
-    }
-    if (decision === "reload" && detail) {
-      applyExternalReload(detail);
-      return;
-    }
-    if ((decision === "conflict" || decision === "refresh-conflict") && detail) {
-      if (saveTimer.current !== null) {
-        window.clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-      }
-      conflictRef.current = true;
-      setConflict({
-        error: "这篇笔记在别处被改了，你的修改还没保存",
-        currentHash: detail.hash,
-        diskUpdated: detail.meta.updated,
-      });
-      setSaveStatus("conflict");
-      return;
-    }
-    if (decision === "deleted") await salvageDeletedNote(id);
-  }
-
-  // 换了一篇：恢复这篇上次离开时的光标和滚动位置；没记过就从头开始
-  const currentId = current?.id ?? null;
-  useLayoutEffect(() => {
-    const ta = textareaRef.current;
-    if (!currentId || !ta) return;
-    const saved = viewStateRef.current.get(currentId);
-    const length = ta.value.length;
-    if (saved) {
-      ta.setSelectionRange(Math.min(saved.start, length), Math.min(saved.end, length));
-      ta.scrollTop = saved.top;
-    } else {
-      ta.setSelectionRange(0, 0);
-      ta.scrollTop = 0;
-    }
-  }, [currentId]);
-
-  /** 没有未保存修改：载入磁盘版本，尽量保持光标和滚动位置 */
-  function applyExternalReload(detail: NoteDetail): void {
-    const ta = textareaRef.current;
-    const keep = ta ? { start: ta.selectionStart, end: ta.selectionEnd, top: ta.scrollTop } : null;
-    if (saveTimer.current !== null) {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    hashRef.current = detail.hash;
-    dirtyRef.current = false;
-    setCurrent(detail);
-    setDraft({ title: detail.meta.title, body: detail.body });
-    setNoteTabs((tabs) => renameNoteTab(tabs, detail.id, detail.meta.title));
-    setSaveError(null);
-    setSaveStatus("saved");
-    void loadBacklinks(detail.id);
-    window.requestAnimationFrame(() => {
-      const el = textareaRef.current;
-      if (!el || !keep) return;
-      const max = el.value.length;
-      el.setSelectionRange(Math.min(keep.start, max), Math.min(keep.end, max));
-      el.scrollTop = keep.top;
-    });
-    showToast("已载入外部修改", "ok");
-  }
-
-  /** 外部删除了正打开的这篇：编辑器里的内容存进回收站，再关闭它 */
-  async function salvageDeletedNote(id: string): Promise<void> {
-    const note = currentRef.current;
-    if (!note || note.id !== id) return;
-    if (saveTimer.current !== null) {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    const title = draftRef.current.title || note.meta.title;
-    try {
-      await api.salvageToTrash({
-        relPath: note.relPath,
-        meta: { ...note.meta, title },
-        body: draftRef.current.body,
-      });
-    } catch (err) {
-      // 存不进回收站就不关：内容还在编辑器里，让用户自己复制
-      dirtyRef.current = false;
-      setSaveStatus("error");
-      setSaveError(`这篇笔记已在外部删除，存进回收站失败：${api.errorMessage(err)}。请先复制内容。`);
-      showToast("这篇笔记已在外部删除，存进回收站失败", "error");
-      return;
-    }
-    if (noteIdRef.current !== id) return;
-    dirtyRef.current = false;
-    const result = closeNoteTab(noteTabsRef.current, id, id);
-    setNoteTabs(result.tabs);
-    clearEditor();
-    if (result.nextActiveId) await openNote(result.nextActiveId);
-    showToast(`「${title}」已在外部删除，编辑器里的内容已存进回收站`, "ok");
-  }
-
   doSaveRef.current = doSave;
-
-  function rememberOwnSave(id: string, hash: string): void {
-    ownSavesRef.current = [...ownSavesRef.current, echoKey(id, hash)].slice(-20);
-  }
-
-  liveHandlersRef.current = {
-    onChanges: (incoming) => {
-      for (const listener of liveListenersRef.current) listener(incoming);
-      // 保存还在路上：等它落地（记下自己存的 hash）再判断，免得机器慢时把自己的回声当成外部修改
-      const pending = savePromiseRef.current;
-      if (pending) {
-        void pending.catch(() => false).then(() => liveHandlersRef.current?.onChanges(incoming));
-        return;
-      }
-      // 回声：自己保存过的版本，或编辑器里正显示的这一版（恢复历史版本等自己的写入）
-      const own = new Set(ownSavesRef.current);
-      if (noteIdRef.current && hashRef.current) own.add(echoKey(noteIdRef.current, hashRef.current));
-      const changes = dropOwnEchoes(incoming, own);
-      if (changes.length === 0) return;
-      scheduleLiveRefresh();
-      setBookTick((n) => n + 1);
-      if (touchesNote(changes, noteIdRef.current, currentRef.current?.relPath ?? null)) queueExternalCheck();
-    },
-    onResync: () => {
-      for (const listener of liveListenersRef.current) listener(null);
-      scheduleLiveRefresh();
-      setBookTick((n) => n + 1);
-      if (noteIdRef.current) queueExternalCheck();
-    },
-  };
 
   // —— 导出 PDF（export-001） ——
   async function exportCurrent(prefs: ExportPrefs): Promise<string | null> {
