@@ -649,6 +649,21 @@
       "notes": "用户 2026-12-31 选择做 refactor-001；改动大，先写设计方案。 方案 docs/superpowers/specs/2026-12-31-split-app-design.md 等用户批准。"
     },
     {
+      "id": "test-002",
+      "area": "test",
+      "title": "E2E 的 ai-002 步骤偶发超时（打开「合并甲」后等标题 5 秒）",
+      "status": "not_started",
+      "priority": 16.5,
+      "description": "scripts/e2e.mjs 的「AI 整理（ai-002）」步骤：点「全部笔记」后点「合并甲」行，等编辑页标题变成「合并甲」超时（5 秒）。前一步 ai-001 执行 AI 计划会改磁盘上的笔记，疑似和外部编辑同步 / 列表刷新的时序竞争（也可能是打开前 doSave 失败被拦下）。先查清是测试时序问题还是应用里真有「点了没打开」的情况，再修。",
+      "user_visible_behavior": "E2E 稳定通过；如果查出应用里确实偶发点了笔记没打开，也一并修掉。",
+      "verification": [
+        "查清原因并写进 evidence",
+        "E2E 连跑多次不再出现"
+      ],
+      "evidence": [],
+      "notes": "2027-01-01 refactor-001 第 3 步时发现：拆分后 5 次失败 1 次；在拆分前的提交 2737edf 上跑 6 次也失败 1 次，报错完全相同，属原有问题，不是拆分引入。"
+    },
+    {
       "id": "refactor-002",
       "priority": 17,
       "area": "refactor",
