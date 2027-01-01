@@ -8,6 +8,8 @@ import { useLiveSync } from "./app/use-live-sync.ts";
 import { useShortcuts } from "./app/use-shortcuts.ts";
 import { useMdImport } from "./app/use-md-import.ts";
 import { useReadingNav } from "./app/use-reading-nav.ts";
+import WelcomeScreen from "./app/WelcomeScreen.tsx";
+import { DropOverlay, ToastView, UpdateBar } from "./app/AppBanners.tsx";
 import type { Screen } from "./app/types.ts";
 import { useConfirm } from "./components/ConfirmDialog.tsx";
 import { useReviewSummary, type CardsIntent } from "./components/cards-shared.ts";
@@ -795,12 +797,6 @@ export default function App() {
   // —— 渲染 ——
   const railVisible = railOpen && screen === "notes" && current !== null;
   const aiVisible = isScreenVisible(screen, "ai");
-  // 时间流按创建时间排序；「最近更新」要按 updated 重新排一次
-  const recent = [...timeline].sort((x, y) => (x.updated < y.updated ? 1 : x.updated > y.updated ? -1 : 0)).slice(0, 6);
-  const ideaCount = timeline.filter((item) => item.type === "idea").length;
-  const hour = new Date().getHours();
-  const greeting = hour < 5 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
-  const todayLabel = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
   const mobileTitle =
     screen === "ai"
       ? "AI 对话"
@@ -1042,143 +1038,20 @@ export default function App() {
               onOpenHistory={openHistory}
             />
           ) : (
-            <section className="welcome">
-              <div className="welcome__inner">
-                <p className="welcome__kicker">
-                  <span className="welcome__kicker-dot">
-                    <Icon name="check" size={11} strokeWidth={2.6} />
-                  </span>
-                  Markdown 是唯一真源 · 数据只在本机
-                </p>
-                <p className="welcome__greet">
-                  {greeting}，今天是{todayLabel}
-                </p>
-                <h1>
-                  记下来，<em>再说整理。</em>
-                </h1>
-                <p className="welcome__lede">
-                  左栏是笔记、分组与标签，中间写，右边是双链和 AI。所有内容都保存在 <code>data/notes</code> 里的
-                  .md 文件中，随时能用别的编辑器打开。
-                </p>
-
-                <div className="welcome__stats" aria-busy={!statsReady}>
-                  <button type="button" className="stat-card" onClick={() => setFilter({ kind: "all" })}>
-                    <span className="stat-card__label">
-                      <Icon name="notes" size={14} />
-                      全部笔记
-                    </span>
-                    <span className="stat-card__value">{statsReady ? timeline.length : "—"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="stat-card"
-                    style={{ ["--stat-tone" as string]: "var(--warn)" }}
-                    onClick={() => setFilter({ kind: "inbox" })}
-                  >
-                    <span className="stat-card__label">
-                      <Icon name="lightbulb" size={14} />
-                      收件箱想法
-                    </span>
-                    <span className="stat-card__value">{statsReady ? ideaCount : "—"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="stat-card"
-                    style={{ ["--stat-tone" as string]: "var(--ok)" }}
-                    onClick={() => openCards(Boolean(reviewTodo))}
-                    title="知识简卡：今天要复习和新学的张数（Ctrl+Shift+R 开始复习）"
-                  >
-                    <span className="stat-card__label">
-                      <Icon name="zap" size={14} />
-                      今日复习
-                    </span>
-                    <span className="stat-card__value">{statsReady && reviewTodo !== null ? reviewTodo : "—"}</span>
-                  </button>
-                  <div
-                    className="stat-card"
-                    style={{ ["--stat-tone" as string]: "var(--accent)" }}
-                  >
-                    <span className="stat-card__label">
-                      <Icon name="folder" size={14} />
-                      分组
-                    </span>
-                    <span className="stat-card__value">{statsReady ? groups.length : "—"}</span>
-                  </div>
-                </div>
-
-                <div className="welcome__actions">
-                  <button type="button" className="action-card action-card--primary" onClick={() => void openCompose()}>
-                    <span className="action-card__icon">
-                      <Icon name="plus" size={18} strokeWidth={2.2} />
-                    </span>
-                    <span className="action-card__title">新建笔记</span>
-                    <span className="action-card__desc">从一个标题开始，Markdown 实时预览</span>
-                    <kbd>Ctrl N</kbd>
-                  </button>
-                  <button
-                    type="button"
-                    className="action-card action-card--capture"
-                    onClick={() => setCaptureOpen(true)}
-                  >
-                    <span className="action-card__icon">
-                      <Icon name="zap" size={18} />
-                    </span>
-                    <span className="action-card__title">快速捕获</span>
-                    <span className="action-card__desc">一闪而过的想法先丢进收件箱</span>
-                    <kbd>Ctrl ⇧ Space</kbd>
-                  </button>
-                  <button type="button" className="action-card" onClick={() => setPaletteOpen(true)}>
-                    <span className="action-card__icon">
-                      <Icon name="search" size={18} />
-                    </span>
-                    <span className="action-card__title">全文搜索</span>
-                    <span className="action-card__desc">标题、正文、标签一起搜</span>
-                    <kbd>Ctrl K</kbd>
-                  </button>
-                </div>
-
-                {!statsReady ? null : recent.length > 0 ? (
-                  <div className="welcome__recent">
-                    <h2>
-                      最近更新
-                      <span>{filterLabel(filter)}</span>
-                    </h2>
-                    <ul>
-                      {recent.map((item) => (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            className="welcome__recentitem"
-                            onClick={() => void openNote(item.id)}
-                          >
-                            <span className="welcome__recenthead">
-                              <Icon name={item.type === "idea" ? "lightbulb" : "notes"} size={15} />
-                              <span className="welcome__recenttitle">{item.title || "未命名"}</span>
-                            </span>
-                            <span className="welcome__recentmeta">
-                              {item.type === "idea" ? <span className="badge badge--idea">idea</span> : null}
-                              <Icon name="clock" size={11} />
-                              {relativeTime(item.updated)}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : (
-                  <p className="welcome__empty">
-                    <Icon name="lightbulb" size={18} />
-                    还没有笔记。新建一条，或者按 Ctrl+Shift+Space 先把想法收进收件箱。
-                  </p>
-                )}
-
-                {listsError ? (
-                  <p className="welcome__error" role="alert">
-                    加载失败：{listsError}
-                  </p>
-                ) : null}
-              </div>
-            </section>
+            <WelcomeScreen
+              timeline={timeline}
+              statsReady={statsReady}
+              reviewTodo={reviewTodo}
+              groupCount={groups.length}
+              filter={filter}
+              listsError={listsError}
+              onFilter={setFilter}
+              onOpenCards={openCards}
+              onCompose={() => void openCompose()}
+              onCapture={() => setCaptureOpen(true)}
+              onSearch={() => setPaletteOpen(true)}
+              onOpenNote={(id) => void openNote(id)}
+            />
           )}
         </div>
       </main>
@@ -1310,15 +1183,7 @@ export default function App() {
         onCaptured={(result) => void handleCaptured(result)}
       />
 
-      {dropHint ? (
-        <div className="drop-overlay" aria-hidden="true">
-          <div className="drop-overlay__card">
-            <Icon name="download" size={18} />
-            {dropHint.group ? `松开导入到「${dropHint.group}」` : "松开导入为新笔记"}
-            <span className="drop-overlay__sub">只认 .md 文件，一次一个</span>
-          </div>
-        </div>
-      ) : null}
+      {dropHint ? <DropOverlay group={dropHint.group} /> : null}
 
       {helpOpen ? (
         <HelpPanel
@@ -1405,32 +1270,14 @@ export default function App() {
       />
 
       {appUpdated ? (
-        <div className="update-bar" role="status">
-          <span>笔记应用已更新到新版本，刷新页面就能用上。</span>
-          <button
-            type="button"
-            className="btn btn--small btn--primary"
-            onClick={() => {
-              // 先把手上的改动存好再刷新
-              void doSave().finally(() => window.location.reload());
-            }}
-          >
-            刷新页面
-          </button>
-          <button type="button" className="icon-btn" onClick={() => setAppUpdated(false)} aria-label="稍后再说">
-            <Icon name="x" size={14} />
-          </button>
-        </div>
+        <UpdateBar
+          // 先把手上的改动存好再刷新
+          onReload={() => void doSave().finally(() => window.location.reload())}
+          onDismiss={() => setAppUpdated(false)}
+        />
       ) : null}
 
-      {toast ? (
-        <div className={`toast toast--${toast.kind}`} role="status" key={toast.id}>
-          <span className="toast__icon" aria-hidden="true">
-            <Icon name={toast.kind === "error" ? "x" : toast.kind === "ok" ? "check" : "sparkles"} size={12} strokeWidth={2.4} />
-          </span>
-          {toast.text}
-        </div>
-      ) : null}
+      {toast ? <ToastView key={toast.id} toast={toast} /> : null}
     </div>
   );
 }

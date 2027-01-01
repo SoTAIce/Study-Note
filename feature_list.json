@@ -646,7 +646,7 @@
         "行为无变化"
       ],
       "evidence": [],
-      "notes": "用户 2026-12-31 选择做 refactor-001；改动大，先写设计方案。 方案 docs/superpowers/specs/2026-12-31-split-app-design.md 等用户批准。"
+      "notes": "用户 2026-12-31 选择做 refactor-001；改动大，先写设计方案。 方案 docs/superpowers/specs/2026-12-31-split-app-design.md 等用户批准。 2027-01-01 用户批准方案；已完成第 1～5 步和第 6 步的一部分（首页、三条浮层），App.tsx 2313 → 1283 行，每步 tsc + 754 单测 + 构建 + E2E 两遍全绿。按原方案做完第 6 步估计仍有 900～1000 行，达不到 500 行，等用户决定目标。"
     },
     {
       "id": "test-002",
