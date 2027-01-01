@@ -353,6 +353,59 @@ export function useEditor(deps: EditorDeps) {
   }
 
 
+  async function refreshCurrentNote(): Promise<void> {
+    const id = noteIdRef.current;
+    if (!id) return;
+    try {
+      const detail = await api.getNote(id);
+      if (noteIdRef.current !== id) return;
+      hashRef.current = detail.hash;
+      setCurrent(detail);
+      deps.setNotes((prev) =>
+        prev.map((note) => (note.id === detail.id ? { ...note, group: detail.meta.group ?? detail.group ?? null } : note)),
+      );
+    } catch (err) {
+      // 读不到就别装作同步好了：告诉用户，下一次保存可能撞冲突，好过他莫名其妙失败
+      deps.showToast(`刷新笔记状态失败：${api.errorMessage(err)}`, "error");
+    }
+  }
+
+  // —— 409 冲突处理 ——
+  async function resolveOverwrite(): Promise<void> {
+    const info = conflict;
+    const id = noteIdRef.current;
+    if (!info || !id) return;
+    hashRef.current = info.currentHash; // 以磁盘 hash 作为 baseHash，强制覆盖
+    setConflict(null);
+    dirtyRef.current = true;
+    await doSave();
+  }
+
+  async function resolveReload(message = "已重新加载磁盘版本"): Promise<void> {
+    const id = noteIdRef.current;
+    if (!id) return;
+    const seq = ++navigateSeq.current;
+    setLoadingNote(true);
+    try {
+      const detail = await api.getNote(id);
+      if (seq !== navigateSeq.current) return;
+      hashRef.current = detail.hash;
+      dirtyRef.current = false;
+      setCurrent(detail);
+      setDraft({ title: detail.meta.title, body: detail.body });
+      setConflict(null);
+      setSaveError(null);
+      setSaveStatus("saved");
+      setSelectionLength(0);
+      void loadBacklinks(detail.id);
+      deps.showToast(message, "ok");
+    } catch (err) {
+      deps.showToast(`重新加载失败：${api.errorMessage(err)}`, "error");
+    } finally {
+      if (seq === navigateSeq.current) setLoadingNote(false);
+    }
+  }
+
   return {
     current,
     setCurrent,
@@ -401,5 +454,8 @@ export function useEditor(deps: EditorDeps) {
     openNote,
     goHome,
     closeTab,
+    refreshCurrentNote,
+    resolveOverwrite,
+    resolveReload,
   };
 }

@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import { useToast } from "./app/use-toast.ts";
 import { useLists } from "./app/use-lists.ts";
 import { useEditor } from "./app/use-editor.ts";
+import { useGroupActions } from "./app/use-group-actions.ts";
 import type { Screen } from "./app/types.ts";
 import { useConfirm } from "./components/ConfirmDialog.tsx";
 import { useReviewSummary, type CardsIntent } from "./components/cards-shared.ts";
@@ -180,6 +181,9 @@ export default function App() {
     openNote,
     goHome,
     closeTab,
+    refreshCurrentNote,
+    resolveOverwrite,
+    resolveReload,
   } = editor;
   /** 换篇 / 清空编辑器时，收起编辑器以外、跟着这篇笔记的东西（原来写在 clearEditor / openNote 里） */
   function resetNoteUi(closePreview: boolean): void {
@@ -208,6 +212,19 @@ export default function App() {
   // —— 笔记模板（tpl-001）：新建页、连读新建章用；面板打开时可定位到某个分组的默认模板 ——
   const [templates, setTemplates] = useState<TemplatesState | null>(null);
   const [templatesPanel, setTemplatesPanel] = useState<{ focusGroup: string | null } | null>(null);
+  // —— 分组：新建 / 改名 / 删除 / 把当前笔记移进去（refactor-001：useGroupActions） ——
+  const { handleCreateGroup, reloadTemplates, handleRenameGroup, handleDeleteGroup, handleMoveToGroup } = useGroupActions({
+    filter,
+    setFilter,
+    current,
+    showToast,
+    setTemplates,
+    loadList,
+    refreshSidebar,
+    doSave,
+    hashRef,
+    refreshCurrentNote,
+  });
   /** 服务已经是新版本、这一页还是旧界面（repo-003） */
   const [appUpdated, setAppUpdated] = useState(false);
 
@@ -419,112 +436,6 @@ export default function App() {
     }
   }
 
-  // —— 分组：新建 / 改名 / 删除 / 把当前笔记移进去 ——
-  async function handleCreateGroup(name: string): Promise<void> {
-    try {
-      const res = await groupsApi.createGroup(name);
-      await refreshSidebar();
-      showToast(res.created ? `已建分组「${name}」` : `分组「${name}」已经有了`, "ok");
-    } catch (err) {
-      showToast(`新建分组失败：${api.errorMessage(err)}`, "error");
-    }
-  }
-
-  async function reloadTemplates(): Promise<void> {
-    try {
-      setTemplates(await templatesApi.getTemplates());
-    } catch {
-      // 读不到就保留旧的
-    }
-  }
-
-  async function handleRenameGroup(from: string, to: string): Promise<void> {
-    try {
-      const res = await groupsApi.renameGroup(from, to);
-      const failed = res.failed.length;
-      // 当前正开着这个组里的笔记：跟着改筛选，别让用户看着空列表
-      // 改父分组名时，正在看的子项目也跟着换前缀
-      const followUp: Filter =
-        filter.kind === "group" && isInGroup(filter.name, from)
-          ? { kind: "group", name: replacePrefix(filter.name, from, to) }
-          : filter;
-      if (followUp !== filter) setFilter(followUp);
-      // 子项目默认模板（tpl-001）跟着分组改名 / 删除变了，重读一次
-      await Promise.all([loadList(followUp), refreshSidebar(), reloadTemplates()]);
-      if (current) await refreshCurrentNote();
-      showToast(
-        failed === 0 ? `已改名为「${to}」` : `已改名，但有 ${failed} 篇没改成功（可能刚被外部改过）`,
-        failed === 0 ? "ok" : "error",
-      );
-    } catch (err) {
-      showToast(`改名失败：${api.errorMessage(err)}`, "error");
-    }
-  }
-
-  async function handleDeleteGroup(name: string): Promise<void> {
-    try {
-      const res = await groupsApi.deleteGroup(name);
-      const followUp: Filter = filter.kind === "group" && isInGroup(filter.name, name) ? { kind: "all" } : filter;
-      if (followUp !== filter) setFilter(followUp);
-      // 子项目默认模板（tpl-001）跟着分组改名 / 删除变了，重读一次
-      await Promise.all([loadList(followUp), refreshSidebar(), reloadTemplates()]);
-      if (current) await refreshCurrentNote();
-      showToast(
-        res.failed.length === 0
-          ? `已删除分组「${name}」，${res.ungrouped} 篇笔记退回未分组`
-          : `分组已删，但 ${res.failed.length} 篇没改成功`,
-        res.failed.length === 0 ? "ok" : "error",
-      );
-    } catch (err) {
-      showToast(`删除分组失败：${api.errorMessage(err)}`, "error");
-    }
-  }
-
-  /** 重新读当前笔记的元信息（移动/改名会改磁盘 hash，不刷新会让下次保存撞冲突）。 */
-  async function refreshCurrentNote(): Promise<void> {
-    const id = noteIdRef.current;
-    if (!id) return;
-    try {
-      const detail = await api.getNote(id);
-      if (noteIdRef.current !== id) return;
-      hashRef.current = detail.hash;
-      setCurrent(detail);
-      setNotes((prev) =>
-        prev.map((note) => (note.id === detail.id ? { ...note, group: detail.meta.group ?? detail.group ?? null } : note)),
-      );
-    } catch (err) {
-      // 读不到就别装作同步好了：告诉用户，下一次保存可能撞冲突，好过他莫名其妙失败
-      showToast(`刷新笔记状态失败：${api.errorMessage(err)}`, "error");
-    }
-  }
-
-  /** 把当前笔记移到某个组（null = 移出分组）。组织动作不改 updated，也不写历史。 */
-  async function handleMoveToGroup(group: string | null): Promise<boolean> {
-    const note = current;
-    if (!note) return false;
-    const before = note.meta.group ?? null;
-    // 大小写不同算同一个组（服务端也不区分大小写），别再发一次没用的移动
-    if ((before ?? "").toLowerCase() === (group ?? "").toLowerCase()) return true;
-    if (!(await doSave())) {
-      showToast("当前笔记还没保存成功，先处理冲突再分组", "error");
-      return false;
-    }
-    try {
-      // 带上 baseHash：移动前如果有人改过磁盘上的文件，这里会 409 而不是覆盖掉
-      await groupsApi.moveNote(note.id, group, hashRef.current ?? undefined);
-      // hash 变了，先刷新当前笔记，再刷列表/侧栏，免得下次保存用旧 hash 撞冲突
-      await refreshCurrentNote();
-      const followUp: Filter = filter.kind === "group" || filter.kind === "none" ? { kind: "all" } : filter;
-      if (followUp !== filter) setFilter(followUp);
-      await Promise.all([loadList(followUp), refreshSidebar()]);
-      showToast(group ? `已移到「${group}」` : "已移出分组", "ok");
-      return true;
-    } catch (err) {
-      showToast(`分组失败：${api.errorMessage(err)}`, "error");
-      return false;
-    }
-  }
-
   /** AI 整篇替换：记下旧正文，编辑页会出现「撤销 AI 改写」。 */
   function replaceWholeBody(next: string): void {
     const prev = draftRef.current.body;
@@ -712,43 +623,6 @@ export default function App() {
       showToast(`删除失败：${api.errorMessage(err)}`, "error");
     }
   }
-
-  // —— 409 冲突处理 ——
-  async function resolveOverwrite(): Promise<void> {
-    const info = conflict;
-    const id = noteIdRef.current;
-    if (!info || !id) return;
-    hashRef.current = info.currentHash; // 以磁盘 hash 作为 baseHash，强制覆盖
-    setConflict(null);
-    dirtyRef.current = true;
-    await doSave();
-  }
-
-  async function resolveReload(message = "已重新加载磁盘版本"): Promise<void> {
-    const id = noteIdRef.current;
-    if (!id) return;
-    const seq = ++navigateSeq.current;
-    setLoadingNote(true);
-    try {
-      const detail = await api.getNote(id);
-      if (seq !== navigateSeq.current) return;
-      hashRef.current = detail.hash;
-      dirtyRef.current = false;
-      setCurrent(detail);
-      setDraft({ title: detail.meta.title, body: detail.body });
-      setConflict(null);
-      setSaveError(null);
-      setSaveStatus("saved");
-      setSelectionLength(0);
-      void loadBacklinks(detail.id);
-      showToast(message, "ok");
-    } catch (err) {
-      showToast(`重新加载失败：${api.errorMessage(err)}`, "error");
-    } finally {
-      if (seq === navigateSeq.current) setLoadingNote(false);
-    }
-  }
-
 
   // —— 外部编辑同步（sync-001，见 docs/superpowers/specs/2026-11-13-external-edit-sync-design.md） ——
 
