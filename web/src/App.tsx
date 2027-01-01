@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.ts";
-import { appendPage, hasMore, LIST_PAGE } from "./lib/paging.ts";
+import { useToast } from "./app/use-toast.ts";
+import { useLists } from "./app/use-lists.ts";
 import { useConfirm } from "./components/ConfirmDialog.tsx";
 import { useReviewSummary, type CardsIntent } from "./components/cards-shared.ts";
 import type {
@@ -85,11 +86,10 @@ import "./styles/reading.css";
 import { recipePrompt, type RecipeId } from "./lib/ai-recipes.ts";
 
 type Screen = "notes" | "trash" | "compose" | "ai" | "cards" | "book";
-type ToastKind = "info" | "ok" | "error";
-type Toast = { id: number; text: string; kind: ToastKind };
 
 
 export default function App() {
+  const { toast, showToast } = useToast();
   // —— 左栏数据 ——
   const [filter, setFilter] = useState<Filter>({ kind: "all" });
   const confirm = useConfirm();
@@ -97,28 +97,27 @@ export default function App() {
   const [aiMounted, setAiMounted] = useState(false);
   /** 右栏点了整理配方（ai-002）：交给 AI 对话页开新对话发出去 */
   const [aiRequest, setAiRequest] = useState<{ text: string; nonce: number } | null>(null);
-  const [notes, setNotes] = useState<NoteSummary[]>([]);
-  /** 当前筛选下一共多少篇（perf-004 分页）；null = 还不知道 */
-  const [notesTotal, setNotesTotal] = useState<number | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const listOpts = useRef<NonNullable<Parameters<typeof api.listNotes>[0]>>({});
-  const [tags, setTags] = useState<TagCount[]>([]);
-  const [timeline, setTimeline] = useState<TimelineItem[]>([]);
-  const [groups, setGroups] = useState<GroupView[]>([]);
-  const [ungroupedCount, setUngroupedCount] = useState(0);
-  const [listsLoading, setListsLoading] = useState(true);
-  /** 侧栏统计（时间流 / 标签 / 分组）是否至少成功加载过一次；之前首页显示占位，而不是 0 或「还没有笔记」 */
-  const [statsReady, setStatsReady] = useState(false);
-  const [listsError, setListsError] = useState<string | null>(null);
-  /**
-   * 已有笔记的标题，预览用来淡化指向不存在笔记的双链（ui-006）。
-   * 时间流还没加载时不判断，宁可不标也不误标。perf-004 起时间线不再封顶 2000，笔记再多也是全的。
-   */
-  const knownTitles = useMemo(
-    // link-003：别名也算已有笔记，[[别名]] 不淡化
-    () => (statsReady ? new Set(timeline.flatMap((item) => [item.title, ...(item.aliases ?? [])])) : undefined),
-    [statsReady, timeline],
-  );
+  const [reviewTick, setReviewTick] = useState(0);
+  const {
+    notes,
+    setNotes,
+    notesTotal,
+    loadingMore,
+    tags,
+    timeline,
+    setTimeline,
+    groups,
+    ungroupedCount,
+    listsLoading,
+    statsReady,
+    listsError,
+    knownTitles,
+    backupStatus,
+    loadList,
+    loadMoreNotes,
+    refreshSidebar,
+    refreshBackupStatus,
+  } = useLists({ filter, showToast, onSidebarRefresh: () => setReviewTick((n) => n + 1) });
   const [reindexing, setReindexing] = useState(false);
 
   // —— 当前笔记与草稿 ——
@@ -145,11 +144,9 @@ export default function App() {
   // —— 弹层 / 提示 ——
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
-  const [toast, setToast] = useState<Toast | null>(null);
 
   // —— WebDAV 备份（侧栏只显示一行状态，面板自己再拉详细状态） ——
   const [backupOpen, setBackupOpen] = useState(false);
-  const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
 
   // —— 笔记模板（tpl-001）：新建页、连读新建章用；面板打开时可定位到某个分组的默认模板 ——
   const [templates, setTemplates] = useState<TemplatesState | null>(null);
@@ -196,7 +193,6 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   // —— 知识简卡（srs-001） ——
   const [cardsIntent, setCardsIntent] = useState<CardsIntent>({ review: false, seq: 0 });
-  const [reviewTick, setReviewTick] = useState(0);
   const reviewSummary = useReviewSummary(reviewTick);
   const reviewTodo = reviewSummary ? reviewSummary.due + reviewSummary.fresh : null;
   // 右栏简卡数只在保存后的正文里简卡相关的行变了时重新查
@@ -263,7 +259,6 @@ export default function App() {
   const conflictRef = useRef(false);
   /** 下一次保存要不要强制存一份历史版本：打开笔记后第一次保存 = edit，AI 改写后 = ai */
   const checkpointRef = useRef<"edit" | "ai" | null>(null);
-  const listSeq = useRef(0);
   // —— 外部编辑同步（sync-001）：订阅只建一次，处理函数每次渲染更新，避免闭包拿到旧状态 ——
   const currentRef = useRef<NoteDetail | null>(null);
   const noteTabsRef = useRef<NoteTab[]>([]);
@@ -286,7 +281,6 @@ export default function App() {
     };
   }, []);
   const navigateSeq = useRef(0);
-  const toastTimer = useRef<number | null>(null);
 
   useEffect(() => {
     draftRef.current = draft;
@@ -348,111 +342,10 @@ export default function App() {
     };
   }
 
-  // —— 提示 ——
-  function showToast(text: string, kind: ToastKind = "info"): void {
-    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
-    setToast({ id: Date.now(), text, kind });
-    toastTimer.current = window.setTimeout(() => {
-      toastTimer.current = null;
-      setToast(null);
-    }, 2400);
-  }
   useEffect(() => {
     return () => {
-      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     };
-  }, []);
-
-  // —— 列表加载 ——
-  async function loadList(target: Filter): Promise<void> {
-    if (target.kind === "timeline" || target.kind === "day") {
-      setNotes([]);
-      setNotesTotal(null);
-      setListsLoading(false);
-      return;
-    }
-    const seq = ++listSeq.current;
-    setListsLoading(true);
-    setListsError(null);
-    try {
-      const opts =
-        target.kind === "tag"
-          ? { tag: target.tag }
-          : target.kind === "inbox"
-            ? { type: "idea" as const }
-            : target.kind === "group"
-              ? { group: target.name }
-              : target.kind === "none"
-                ? { group: "none" }
-                : {};
-      listOpts.current = opts;
-      const res = await api.listNotes({ ...opts, limit: LIST_PAGE });
-      if (seq !== listSeq.current) return;
-      setNotes(res.items);
-      setNotesTotal(res.total);
-    } catch (err) {
-      if (seq !== listSeq.current) return;
-      setListsError(api.errorMessage(err));
-    } finally {
-      if (seq === listSeq.current) setListsLoading(false);
-    }
-  }
-
-  /** 左栏滚到底：再要一页（perf-004） */
-  async function loadMoreNotes(): Promise<void> {
-    if (loadingMore || listsLoading || !hasMore(notes.length, notesTotal)) return;
-    const seq = listSeq.current;
-    setLoadingMore(true);
-    try {
-      const res = await api.listNotes({ ...listOpts.current, limit: LIST_PAGE, offset: notes.length });
-      if (seq !== listSeq.current) return;
-      setNotes((prev) => appendPage(prev, res.items));
-      setNotesTotal(res.total);
-    } catch (err) {
-      if (seq === listSeq.current) showToast(`加载更多笔记失败：${api.errorMessage(err)}`, "error");
-    } finally {
-      setLoadingMore(false);
-    }
-  }
-
-  async function refreshSidebar(): Promise<TimelineItem[] | null> {
-    // 笔记变了，简卡也可能跟着变：顺带刷新今日复习数
-    setReviewTick((n) => n + 1);
-    try {
-      const [tagRes, timelineRes, groupRes] = await Promise.all([
-        api.getTags(),
-        api.getTimeline(),
-        groupsApi.listGroups(),
-      ]);
-      setTags(tagRes.items);
-      setTimeline(timelineRes.items);
-      setGroups(groupRes.items);
-      setUngroupedCount(groupRes.ungrouped);
-      setStatsReady(true);
-      return timelineRes.items;
-    } catch (err) {
-      setListsError(api.errorMessage(err));
-      return null;
-    }
-  }
-
-  useEffect(() => {
-    void loadList(filter);
-    void refreshSidebar();
-  }, [filter]);
-
-  // —— 备份状态：只喂侧栏那一行字，读不到就当没有（不拿它打扰使用者） ——
-  async function refreshBackupStatus(): Promise<void> {
-    try {
-      setBackupStatus(await api.getBackupStatus());
-    } catch {
-      setBackupStatus(null);
-    }
-  }
-
-  useEffect(() => {
-    void refreshBackupStatus();
   }, []);
 
   // —— 自动保存 ——

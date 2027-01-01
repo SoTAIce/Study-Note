@@ -2651,7 +2651,17 @@ try {
     });
     expect(Boolean(made.target && made.user), `两篇都应建出来：${JSON.stringify(made)}`);
     await page.reload();
-    await page.locator(".note-row__text", { hasText: /^引用别名的笔记$/ }).click({ timeout: 10000 });
+    // 列表分页（perf-004）：前面分页那步建了 230 篇，和这两篇落在同一秒时按路径排，这篇可能在第 2 页；
+    // 看不到就滚左栏加载下一页（以前默认它一定在第一页，时过时不过）
+    const userRow = page.locator(".note-row__text", { hasText: /^引用别名的笔记$/ });
+    await page.locator(".note-row").first().waitFor({ timeout: 10000 });
+    for (let i = 0; i < 5 && (await userRow.count()) === 0; i += 1) {
+      await page.locator(".sidebar__body").evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await page.waitForTimeout(500);
+    }
+    await userRow.click({ timeout: 10000 });
     await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "引用别名的笔记", null, { timeout: 5000 });
     await page.getByRole("button", { name: "分栏", exact: true }).click();
     const link = page.locator(".split__pane--preview a.wikilink", { hasText: "反传" });
