@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as api from "./api.ts";
 import { useToast } from "./app/use-toast.ts";
 import { useLists } from "./app/use-lists.ts";
+import { useEditor } from "./app/use-editor.ts";
+import type { Screen } from "./app/types.ts";
 import { useConfirm } from "./components/ConfirmDialog.tsx";
 import { useReviewSummary, type CardsIntent } from "./components/cards-shared.ts";
 import type {
@@ -85,7 +87,6 @@ import "./styles/content.css";
 import "./styles/reading.css";
 import { recipePrompt, type RecipeId } from "./lib/ai-recipes.ts";
 
-type Screen = "notes" | "trash" | "compose" | "ai" | "cards" | "book";
 
 
 export default function App() {
@@ -120,25 +121,81 @@ export default function App() {
   } = useLists({ filter, showToast, onSidebarRefresh: () => setReviewTick((n) => n + 1) });
   const [reindexing, setReindexing] = useState(false);
 
-  // —— 当前笔记与草稿 ——
-  const [current, setCurrent] = useState<NoteDetail | null>(null);
-  const [noteTabs, setNoteTabs] = useState<NoteTab[]>([]);
-  const [draft, setDraft] = useState<{ title: string; body: string }>({ title: "", body: "" });
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<ConflictInfo | null>(null);
-  const [loadingNote, setLoadingNote] = useState(false);
-  const [noteError, setNoteError] = useState<string | null>(null);
+  // —— 当前笔记与草稿、自动保存、打开 / 关闭（refactor-001：useEditor） ——
+  const editor = useEditor({
+    screen,
+    setScreen,
+    showToast,
+    setNotes,
+    setTimeline,
+    refreshSidebar,
+    rememberOwnSave,
+    resetNoteUi,
+  });
+  const {
+    current,
+    setCurrent,
+    noteTabs,
+    setNoteTabs,
+    draft,
+    setDraft,
+    saveStatus,
+    setSaveStatus,
+    saveError,
+    setSaveError,
+    conflict,
+    setConflict,
+    loadingNote,
+    setLoadingNote,
+    noteError,
+    setNoteError,
+    backlinks,
+    setBacklinks,
+    backlinksLoading,
+    backlinksError,
+    selectionLength,
+    setSelectionLength,
+    pendingTemplateRef,
+    viewStateRef,
+    textareaRef,
+    saveTimer,
+    savingRef,
+    savePromiseRef,
+    dirtyRef,
+    hashRef,
+    noteIdRef,
+    draftRef,
+    conflictRef,
+    checkpointRef,
+    currentRef,
+    noteTabsRef,
+    firstDirtyAtRef,
+    navigateSeq,
+    scheduleSave,
+    doSave,
+    applyDraftPatch,
+    loadBacklinks,
+    rememberView,
+    clearEditor,
+    openNote,
+    goHome,
+    closeTab,
+  } = editor;
+  /** 换篇 / 清空编辑器时，收起编辑器以外、跟着这篇笔记的东西（原来写在 clearEditor / openNote 里） */
+  function resetNoteUi(closePreview: boolean): void {
+    aiUndoRef.current = null;
+    setAiUndoAvailable(false);
+    setArrange(null);
+    setArrangeHint(null);
+    if (closePreview) setPreviewFull(false);
+    setHistoryOpen(false);
+  }
 
   // —— 右栏 ——
   const [railOpen, setRailOpen] = useState(() => {
     if (typeof window === "undefined") return true;
     return window.innerWidth >= 1100;
   });
-  const [backlinks, setBacklinks] = useState<BacklinksResult | null>(null);
-  const [backlinksLoading, setBacklinksLoading] = useState(false);
-  const [backlinksError, setBacklinksError] = useState<string | null>(null);
-  const [selectionLength, setSelectionLength] = useState(0);
   const [aiFocusSignal, setAiFocusSignal] = useState(0);
 
   // —— 弹层 / 提示 ——
@@ -169,16 +226,12 @@ export default function App() {
   const [dropHint, setDropHint] = useState<{ group: string | null } | null>(null);
   /** 拖进来的 .md，等人在框里确认 */
   const [importing, setImporting] = useState<{ fileName: string; content: string; skipped: number; initialGroup: string | null } | null>(null);
-  /** 下次保存顺带写进文件头的模板名（规整后补 template:） */
-  const pendingTemplateRef = useRef<string | null | undefined>(undefined);
   /** 自己刚删掉的笔记：推送通道随后会报「被删了」，那是自己的回声，不再去读它（读了只会 404） */
   const selfDeletedRef = useRef(new Set<string>());
   /** 规整前文件头里的模板名：「撤销 AI 改写」时一起还原（undefined = 这次替换没动模板） */
   const aiUndoTemplateRef = useRef<string | null | undefined>(undefined);
   const composeReturnRef = useRef<Screen>("notes");
   const composeGroupRef = useRef("");
-  /** 每篇笔记离开时的光标、选区、滚动位置（editor-005，只在本次打开期间记） */
-  const viewStateRef = useRef(new Map<string, { start: number; end: number; top: number }>());
 
   // —— 全屏预览 ——
   const [previewFull, setPreviewFull] = useState(false);
@@ -247,27 +300,11 @@ export default function App() {
     });
   }
 
-  // —— refs（自动保存与异步竞态） ——
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const saveTimer = useRef<number | null>(null);
-  const savingRef = useRef(false);
-  const savePromiseRef = useRef<Promise<boolean> | null>(null);
-  const dirtyRef = useRef(false);
-  const hashRef = useRef("");
-  const noteIdRef = useRef<string | null>(null);
-  const draftRef = useRef(draft);
-  const conflictRef = useRef(false);
-  /** 下一次保存要不要强制存一份历史版本：打开笔记后第一次保存 = edit，AI 改写后 = ai */
-  const checkpointRef = useRef<"edit" | "ai" | null>(null);
   // —— 外部编辑同步（sync-001）：订阅只建一次，处理函数每次渲染更新，避免闭包拿到旧状态 ——
-  const currentRef = useRef<NoteDetail | null>(null);
-  const noteTabsRef = useRef<NoteTab[]>([]);
   const filterRef = useRef(filter);
   const liveRefreshTimer = useRef<number | null>(null);
   /** 自己保存过的版本（id:hash），推送通道里再看到就是回声，不刷新（perf-001） */
   const ownSavesRef = useRef<string[]>([]);
-  /** 上次保存之后第一次改动的时间，用来算「连续输入最多 30 秒存一次」 */
-  const firstDirtyAtRef = useRef<number | null>(null);
   /** 只挂一次的事件监听里调用最新的 doSave */
   const doSaveRef = useRef<() => Promise<boolean>>(async () => true);
   const externalCheckRef = useRef<Promise<void>>(Promise.resolve());
@@ -280,11 +317,7 @@ export default function App() {
       liveListenersRef.current.delete(listener);
     };
   }, []);
-  const navigateSeq = useRef(0);
 
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
   useEffect(() => {
     // 读不到（旧服务端、templates.json 写坏了）就当没有模板：新建页照常能用，面板里会显示原因；
     // fix-209：同时提示一句，免得人以为模板都没了
@@ -293,12 +326,6 @@ export default function App() {
       showToast(`笔记模板读不出来：${api.errorMessage(err)}。新建笔记先不套用模板，修好 data/templates.json 后刷新`, "error");
     });
   }, []);
-  useEffect(() => {
-    currentRef.current = current;
-  }, [current]);
-  useEffect(() => {
-    noteTabsRef.current = noteTabs;
-  }, [noteTabs]);
   useEffect(() => {
     filterRef.current = filter;
   }, [filter]);
@@ -314,13 +341,7 @@ export default function App() {
       if (liveRefreshTimer.current !== null) window.clearTimeout(liveRefreshTimer.current);
     };
   }, []);
-  useEffect(() => {
-    conflictRef.current = conflict !== null;
-  }, [conflict]);
 
-  useEffect(() => {
-    document.title = current ? `${draft.title || current.meta.title} · Study Notes` : "Study Notes";
-  }, [current, draft.title]);
 
   function cycleTheme(): void {
     const next = nextThemePref(themePref);
@@ -342,276 +363,6 @@ export default function App() {
     };
   }
 
-  useEffect(() => {
-    return () => {
-      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-    };
-  }, []);
-
-  // —— 自动保存 ——
-  /** delay 不给时按自动保存节奏：停手 5 秒，连续输入最多 30 秒（perf-001）；Ctrl+S 直接 doSave */
-  function scheduleSave(delay?: number): void {
-    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-    if (delay === undefined) {
-      const now = Date.now();
-      if (firstDirtyAtRef.current === null) firstDirtyAtRef.current = now;
-      delay = autosaveDelay(now, firstDirtyAtRef.current);
-    }
-    saveTimer.current = window.setTimeout(() => {
-      saveTimer.current = null;
-      void doSave();
-    }, delay);
-  }
-
-  async function doSave(): Promise<boolean> {
-    if (saveTimer.current !== null) {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    // 已有保存在飞行中：等它结束再判断是否还有新改动。
-    if (savingRef.current) {
-      await savePromiseRef.current;
-    }
-
-    const id = noteIdRef.current;
-    if (!id || !dirtyRef.current) return true;
-
-    savingRef.current = true;
-    const snapshot = {
-      id,
-      body: draftRef.current.body,
-      title: draftRef.current.title,
-      baseHash: hashRef.current,
-      checkpoint: checkpointRef.current,
-      template: pendingTemplateRef.current,
-    };
-    checkpointRef.current = null;
-    firstDirtyAtRef.current = null;
-    setSaveStatus("saving");
-    setSaveError(null);
-
-    const task = (async (): Promise<boolean> => {
-      try {
-        const saved = await api.saveNote(snapshot.id, {
-          body: snapshot.body,
-          baseHash: snapshot.baseHash,
-          title: snapshot.title.trim() ? snapshot.title.trim() : undefined,
-          ...(snapshot.checkpoint ? { checkpoint: snapshot.checkpoint } : {}),
-          ...(snapshot.template !== undefined ? { template: snapshot.template } : {}),
-        });
-        if (snapshot.template !== undefined && pendingTemplateRef.current === snapshot.template) {
-          pendingTemplateRef.current = undefined;
-        }
-
-        // 期间已经切换了笔记：这次结果只更新列表，不碰当前草稿。
-        rememberOwnSave(saved.id, saved.hash);
-        if (noteIdRef.current === snapshot.id) {
-          hashRef.current = saved.hash;
-          const stillDirty =
-            draftRef.current.body !== snapshot.body || draftRef.current.title !== snapshot.title;
-          dirtyRef.current = stillDirty;
-          setCurrent((prev) =>
-            prev && prev.id === saved.id
-              ? { ...prev, meta: saved.meta, body: saved.body, hash: saved.hash, relPath: saved.relPath }
-              : prev,
-          );
-          setDraft((prev) => ({
-            title: prev.title.trim() ? prev.title : saved.meta.title,
-            body: prev.body,
-          }));
-          setSaveStatus(stillDirty ? "dirty" : "saved");
-          setNotes((prev) =>
-            prev.map((note) =>
-              note.id === saved.id
-                ? {
-                    ...note,
-                    title: saved.meta.title,
-                    updated: saved.meta.updated,
-                    tags: saved.indexTags ?? saved.meta.tags,
-                    excerpt: saved.excerpt ?? note.excerpt,
-                  }
-                : note,
-            ),
-          );
-          // 只改正文时不重新拉左栏和反链；时间线就地更新 updated（首页「最近」靠它排序）
-          setTimeline((items) =>
-            patchTimeline(items, {
-              id: saved.id,
-              title: saved.meta.title,
-              updated: saved.meta.updated,
-              relPath: saved.relPath,
-            }),
-          );
-          const refresh = refreshAfterSave(saved.changes);
-          if (refresh.sidebar) void refreshSidebar();
-          if (refresh.backlinks) void loadBacklinks(saved.id);
-          if (stillDirty) scheduleSave();
-        }
-        return true;
-      } catch (err) {
-        if (noteIdRef.current === snapshot.id) {
-          const info = api.conflictInfo(err);
-          if (info) {
-            setConflict(info);
-            setSaveStatus("conflict");
-            dirtyRef.current = false;
-          } else {
-            setSaveError(api.errorMessage(err));
-            setSaveStatus("error");
-            dirtyRef.current = true;
-            // 没存成功：存档点要留给下一次重试
-            if (snapshot.checkpoint && checkpointRef.current === null) checkpointRef.current = snapshot.checkpoint;
-          }
-        }
-        return false;
-      } finally {
-        savingRef.current = false;
-        savePromiseRef.current = null;
-      }
-    })();
-
-    savePromiseRef.current = task;
-    return task;
-  }
-
-  function applyDraftPatch(patch: Partial<{ title: string; body: string }>): void {
-    setDraft((prev) => ({ ...prev, ...patch }));
-    draftRef.current = { ...draftRef.current, ...patch };
-    if (patch.title !== undefined && noteIdRef.current) {
-      setNoteTabs((tabs) => renameNoteTab(tabs, noteIdRef.current!, patch.title!));
-    }
-    dirtyRef.current = true;
-    setSaveError(null);
-    if (conflictRef.current) return; // 冲突未决：不再自动覆盖
-    setSaveStatus((prev) => (prev === "saving" ? prev : "dirty"));
-    scheduleSave();
-  }
-
-  // —— 打开 / 关闭笔记 ——
-  async function loadBacklinks(id: string): Promise<void> {
-    if (noteIdRef.current !== id) return;
-    setBacklinksLoading(true);
-    setBacklinksError(null);
-    try {
-      const res = await api.getBacklinks(id);
-      if (noteIdRef.current === id) setBacklinks(res);
-    } catch (err) {
-      if (noteIdRef.current === id) setBacklinksError(api.errorMessage(err));
-    } finally {
-      if (noteIdRef.current === id) setBacklinksLoading(false);
-    }
-  }
-
-  /** 记下当前这篇的光标和滚动位置，切回来时恢复 */
-  function rememberView(): void {
-    const id = noteIdRef.current;
-    const ta = textareaRef.current;
-    if (!id || !ta) return;
-    viewStateRef.current.set(id, { start: ta.selectionStart, end: ta.selectionEnd, top: ta.scrollTop });
-  }
-
-  function clearEditor(): void {
-    rememberView();
-    noteIdRef.current = null;
-    hashRef.current = "";
-    dirtyRef.current = false;
-    aiUndoRef.current = null;
-    setAiUndoAvailable(false);
-    pendingTemplateRef.current = undefined;
-    setArrange(null);
-    setArrangeHint(null);
-    setPreviewFull(false);
-    setHistoryOpen(false);
-    checkpointRef.current = null;
-    setCurrent(null);
-    setDraft({ title: "", body: "" });
-    setSaveStatus("idle");
-    setSaveError(null);
-    setConflict(null);
-    setBacklinks(null);
-    setSelectionLength(0);
-  }
-
-  async function openNote(id: string): Promise<void> {
-    if (noteIdRef.current === id) {
-      setScreen("notes");
-      return;
-    }
-    // 保存没成功（冲突/出错）就不切换：否则当前草稿会被覆盖，改动既没落盘也没提示
-    if (!(await doSave())) {
-      showToast("当前笔记还没保存成功，先处理冲突再切换", "error");
-      return;
-    }
-    rememberView();
-    const seq = ++navigateSeq.current;
-    setLoadingNote(true);
-    setNoteError(null);
-    setSelectionLength(0);
-    try {
-      const detail = await api.getNote(id);
-      if (seq !== navigateSeq.current) return;
-      noteIdRef.current = detail.id;
-      hashRef.current = detail.hash;
-      dirtyRef.current = false;
-      checkpointRef.current = "edit";
-      setHistoryOpen(false);
-      aiUndoRef.current = null;
-      setAiUndoAvailable(false);
-      pendingTemplateRef.current = undefined;
-      setArrange(null);
-      setArrangeHint(null);
-      setCurrent(detail);
-      setDraft({ title: detail.meta.title, body: detail.body });
-      setNoteTabs((tabs) => upsertNoteTab(tabs, { id: detail.id, title: detail.meta.title }));
-      setSaveStatus("saved");
-      setSaveError(null);
-      setConflict(null);
-      setScreen("notes");
-      void loadBacklinks(detail.id);
-    } catch (err) {
-      if (seq !== navigateSeq.current) return;
-      setNoteError(api.errorMessage(err));
-      setCurrent(null);
-      setDraft({ title: "", body: "" });
-    } finally {
-      if (seq === navigateSeq.current) setLoadingNote(false);
-    }
-  }
-
-  /** 回到首页（欢迎界面）：那里是「新建笔记」的入口，不再一进来就困在编辑器里。 */
-  async function goHome(): Promise<void> {
-    if (!(await doSave())) {
-      showToast("当前笔记还没保存成功，先处理冲突再离开", "error");
-      return;
-    }
-    clearEditor();
-    setScreen("notes");
-  }
-
-  async function closeTab(id: string): Promise<void> {
-    const currentId = noteIdRef.current;
-    const visibleActiveId = screen === "notes" ? currentId : null;
-    if (currentId === id && !(await doSave())) {
-      showToast("当前笔记还没保存成功，先处理冲突再关闭", "error");
-      return;
-    }
-
-    const result = closeNoteTab(noteTabs, id, visibleActiveId);
-    setNoteTabs(result.tabs);
-    if (currentId !== id) return;
-
-    if (visibleActiveId !== id) {
-      clearEditor();
-      return;
-    }
-
-    if (result.nextActiveId) {
-      await openNote(result.nextActiveId);
-    } else {
-      clearEditor();
-      setScreen("notes");
-    }
-  }
 
   /** 打开「新建笔记」页：不落盘，取消就什么都不留。 */
   async function openCompose(): Promise<void> {
