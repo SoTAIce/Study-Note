@@ -660,7 +660,7 @@
       "id": "test-002",
       "area": "test",
       "title": "E2E 的 ai-002 步骤偶发超时（打开「合并甲」后等标题 5 秒）",
-      "status": "not_started",
+      "status": "in_progress",
       "priority": 16.5,
       "description": "scripts/e2e.mjs 的「AI 整理（ai-002）」步骤：点「全部笔记」后点「合并甲」行，等编辑页标题变成「合并甲」超时（5 秒）。前一步 ai-001 执行 AI 计划会改磁盘上的笔记，疑似和外部编辑同步 / 列表刷新的时序竞争（也可能是打开前 doSave 失败被拦下）。先查清是测试时序问题还是应用里真有「点了没打开」的情况，再修。",
       "user_visible_behavior": "E2E 稳定通过；如果查出应用里确实偶发点了笔记没打开，也一并修掉。",
@@ -669,7 +669,7 @@
         "E2E 连跑多次不再出现"
       ],
       "evidence": [],
-      "notes": "2027-01-01 refactor-001 第 3 步时发现：拆分后 5 次失败 1 次；在拆分前的提交 2737edf 上跑 6 次也失败 1 次，报错完全相同，属原有问题，不是拆分引入。"
+      "notes": "2027-01-01 refactor-001 第 3 步时发现：拆分后 5 次失败 1 次；在拆分前的提交 2737edf 上跑 6 次也失败 1 次，报错完全相同，属原有问题，不是拆分引入。 用户 2027-01-02 选择做 test-002。"
     },
     {
       "id": "refactor-002",
@@ -722,7 +722,7 @@
       "area": "harness",
       "title": "E2E 里 page.waitForFunction 用了 async 判断函数，等落盘其实没在等",
       "user_visible_behavior": "E2E 里「等文件存好」「等接口返回某状态」的检查真的会等到条件成立，失败时报出来。",
-      "status": "passing",
+      "status": "in_progress",
       "verification": [
         "scripts/e2e.mjs 里所有 async 判断函数的 waitForFunction 改成 Node 端轮询（until）或同步判断",
         "pnpm e2e 通过"
@@ -733,7 +733,7 @@
         "LANG=C.UTF-8 ./init.sh 全绿：628 个单元 / 接口测试 + 四个基准 + E2E 36 步（两处改成真的等之后照样通过）",
         "GitHub Actions run 44651628102（提交 2a6b599）Ubuntu + Windows 全绿；已并入 main"
       ],
-      "notes": "2026-11-19 写 tpl-002 的 E2E 时发现：Playwright 的 waitForFunction 遇到 async 判断函数，Promise 本身算真值立刻返回（实测设 1.5 秒后才成立的条件，43ms 就返回）。现有约 7 处（如「AI 插入 / 整篇替换后 Ctrl+Z」步骤末尾等磁盘内容）因此是空等，靠后面的步骤碰巧没出错。新写的 tpl-002 步骤已用 until() 轮询。"
+      "notes": "2026-11-19 写 tpl-002 的 E2E 时发现：Playwright 的 waitForFunction 遇到 async 判断函数，Promise 本身算真值立刻返回（实测设 1.5 秒后才成立的条件，43ms 就返回）。现有约 7 处（如「AI 插入 / 整篇替换后 Ctrl+Z」步骤末尾等磁盘内容）因此是空等，靠后面的步骤碰巧没出错。新写的 tpl-002 步骤已用 until() 轮询。 用户 2027-01-02 选择做 test-002。"
     },
     {
       "id": "repo-001",

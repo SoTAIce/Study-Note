@@ -2742,6 +2742,19 @@ try {
   try {
     const pages = browser ? browser.contexts().flatMap((c) => c.pages()) : [];
     if (pages[0]) await pages[0].screenshot({ path: path.join(artifacts, "failure.png") });
+    // 失败那一刻的页面状态（test-002：偶发失败时能看出是没点上、被拦下，还是打开了别的）
+    if (pages[0]) {
+      const state = await pages[0].evaluate(() => ({
+        toast: document.querySelector(".toast")?.textContent ?? null,
+        editorTitle: document.querySelector(".editor__title")?.value ?? null,
+        saveState: document.querySelector(".save-state")?.textContent ?? null,
+        screen: document.querySelector(".main")?.className ?? null,
+        dialogs: Array.from(document.querySelectorAll('[role="dialog"]')).map((d) => d.getAttribute("aria-label")),
+        activeRow: document.querySelector(".note-row.is-active")?.textContent?.slice(0, 40) ?? null,
+        rows: document.querySelectorAll(".note-row").length,
+      }));
+      console.error(`  失败时页面状态：${JSON.stringify(state)}`);
+    }
   } catch {
     // 截图失败不掩盖原错误
   }
