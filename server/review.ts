@@ -60,15 +60,21 @@ export class ReviewLog {
     const raw = fs.readFileSync(this.file, "utf8");
     for (const line of raw.split("\n")) {
       if (!line.trim()) continue;
-      let event: LogEvent;
+      let event: unknown;
       try {
-        event = JSON.parse(line) as LogEvent;
+        event = JSON.parse(line);
       } catch {
         this.skipped += 1;
         continue;
       }
-      this.apply(event, false);
+      if (!event || typeof event !== "object" || Array.isArray(event)) {
+        this.skipped += 1;
+        continue;
+      }
+      this.apply(event as LogEvent, false);
     }
+    // 上次写到一半断电，最后一行没有换行：先补上，否则下一条记录会接在残行后面、一起读不出来（data-002）
+    if (raw && !raw.endsWith("\n")) fs.appendFileSync(this.file, "\n", "utf8");
     for (const id of this.entries.keys()) this.recompute(id);
     if (this.skipped > 0) console.warn(`[review] 复习日志里有 ${this.skipped} 行读不了，已跳过`);
   }

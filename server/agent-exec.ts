@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "./atomic.ts";
 import type { NormalizedOp, NormalizedPlan } from "./agent-plan.ts";
 import type { NoteStore } from "./store.ts";
 import type { Indexer } from "./indexer.ts";
@@ -201,10 +202,7 @@ class UnchangedError extends Error {}
 export class AlreadyExecutedError extends Error {}
 
 function writeMeta(dir: string, meta: BatchMeta): void {
-  const file = path.join(dir, "meta.json");
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
-  fs.renameSync(tmp, file);
+  writeFileAtomic(path.join(dir, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
 }
 
 function trashEntryExists(store: NoteStore, name: string): boolean {

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "./atomic.ts";
 
 /** 分组名上限（字符数，按中文也算 1 个）。 */
 export const MAX_GROUP_NAME = 40;
@@ -120,8 +121,7 @@ export function readGroups(dataDir: string): GroupEntry[] {
 
 export function writeGroups(dataDir: string, list: GroupEntry[]): void {
   const ordered = [...list].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-  fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(groupsFile(dataDir), `${JSON.stringify({ version: 1, groups: ordered }, null, 2)}\n`, "utf8");
+  writeFileAtomic(groupsFile(dataDir), `${JSON.stringify({ version: 1, groups: ordered }, null, 2)}\n`);
 }
 
 function nextOrder(list: GroupEntry[]): number {

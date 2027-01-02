@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "./atomic.ts";
 import { contentHash } from "./parse.ts";
 import { reviewLogPath } from "./review.ts";
 import { templatesPath } from "./templates.ts";
@@ -154,8 +155,7 @@ function readJson<T>(file: string, fallback: T): T {
 }
 
 function writeJson(file: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
@@ -231,13 +231,43 @@ function readForUpload(file: LocalFile): string | Buffer {
 /** 复习记录（srs-001）在云端的位置：和笔记放在一起，跟着 latest / 快照 / 月度归档 */
 export const REVIEW_BACKUP_PATH = "_review/log.jsonl";
 
-/** 要备份的文件：笔记、图片，再加上知识简卡的复习日志 */
 /** 笔记模板（tpl-001）在云端的位置：不含密钥，跟笔记一起备份（config.json 有密钥，不传） */
 export const TEMPLATES_BACKUP_PATH = "_templates/templates.json";
 
 /** 要备份的文件：笔记、图片，再加上知识简卡的复习日志、笔记模板 */
 export function scanBackupFiles(notesRoot: string, dataDir: string): LocalFile[] {
-  const files = scanNotes(notesRoot);
+  return scanForBackup(notesRoot, dataDir).files;
+}
+
+/**
+ * unreadable：存在但这次读不出来的文件 / 文件夹的相对路径（被别的程序锁住、没权限、盘掉线；整个笔记库读不出来时是空串）。
+ * 它们不在 files 里，但绝不能当成「本地删掉了」去删云端那份——那可能正是仅剩的一份（data-002）。
+ */
+type BackupScan = { files: LocalFile[]; unreadable: string[] };
+
+/** 扫描途中刚好被删掉的，才算真的没有了 */
+function isGone(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException).code === "ENOENT";
+}
+
+/** 云端的这一份，对应的本地文件这次没读出来（自己读不出来，或在读不出来的文件夹里） */
+function isUnreadable(scan: BackupScan, relPath: string): boolean {
+  return scan.unreadable.some((item) =>
+    item === ""
+      ? relPath !== REVIEW_BACKUP_PATH && relPath !== TEMPLATES_BACKUP_PATH
+      : relPath === item || relPath.startsWith(`${item}/`),
+  );
+}
+
+function describeUnreadable(unreadable: string[]): string {
+  if (unreadable.includes("")) return "笔记文件夹读不出来，这次没有备份笔记；云端已有的备份没有动";
+  const names = unreadable.slice(0, 3).join("、");
+  const more = unreadable.length > 3 ? ` 等 ${unreadable.length} 处` : "";
+  return `${names}${more}读不出来（可能正被别的程序占用），这次没有备份；云端已有的备份没有动，其余已备份好`;
+}
+
+function scanForBackup(notesRoot: string, dataDir: string): BackupScan {
+  const { files, unreadable } = scanTree(notesRoot);
   const extras: Array<[string, string]> = [
     [REVIEW_BACKUP_PATH, reviewLogPath(dataDir)],
     [TEMPLATES_BACKUP_PATH, templatesPath(dataDir)],
@@ -246,20 +276,29 @@ export function scanBackupFiles(notesRoot: string, dataDir: string): LocalFile[]
     try {
       const raw = fs.readFileSync(abs, "utf8");
       files.push({ relPath, abs, hash: contentHash(raw), bytes: Buffer.byteLength(raw, "utf8"), binary: false });
-    } catch {
+    } catch (err) {
       // 还没复习过 / 没改过模板：没有这个文件
+      if (!isGone(err)) unreadable.push(relPath);
     }
   }
-  return files;
+  return { files, unreadable };
 }
 
 export function scanNotes(notesRoot: string): LocalFile[] {
+  return scanTree(notesRoot).files;
+}
+
+function scanTree(notesRoot: string): BackupScan {
   const out: LocalFile[] = [];
+  const unreadable: string[] = [];
+  const relOf = (full: string): string => path.relative(notesRoot, full).split(path.sep).join("/");
   const walk = (dir: string): void => {
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      // 笔记库的根目录本来一定在：连它都找不到，是盘掉线了，不是笔记全删了
+      if (dir === notesRoot || !isGone(err)) unreadable.push(relOf(dir));
       return;
     }
     for (const entry of entries) {
@@ -272,33 +311,35 @@ export function scanNotes(notesRoot: string): LocalFile[] {
         try {
           const raw = fs.readFileSync(full, "utf8");
           out.push({
-            relPath: path.relative(notesRoot, full).split(path.sep).join("/"),
+            relPath: relOf(full),
             abs: full,
             hash: contentHash(raw),
             bytes: Buffer.byteLength(raw, "utf8"),
             binary: false,
           });
-        } catch {
+        } catch (err) {
           // 单个文件读失败不影响整次备份
+          if (!isGone(err)) unreadable.push(relOf(full));
         }
       } else if (entry.isFile() && IMAGE_FILE.test(entry.name)) {
         try {
           const data = fs.readFileSync(full);
           out.push({
-            relPath: path.relative(notesRoot, full).split(path.sep).join("/"),
+            relPath: relOf(full),
             abs: full,
             hash: createHash("sha256").update(data).digest("hex"),
             bytes: data.length,
             binary: true,
           });
-        } catch {
+        } catch (err) {
           // 单个文件读失败不影响整次备份
+          if (!isGone(err)) unreadable.push(relOf(full));
         }
       }
     }
   };
   walk(notesRoot);
-  return out.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  return { files: out.sort((a, b) => a.relPath.localeCompare(b.relPath)), unreadable };
 }
 
 // —— 服务 ——
@@ -384,9 +425,10 @@ export function createBackupService(deps: BackupDeps): BackupService {
 
   function pendingCount(): number {
     const m = manifest();
-    const files = scanBackupFiles(deps.notesRoot, deps.dataDir);
-    const changed = files.filter((file) => m.uploaded[file.relPath] !== file.hash).length;
-    const deleted = Object.keys(m.uploaded).filter((relPath) => !files.some((file) => file.relPath === relPath)).length;
+    const scan = scanForBackup(deps.notesRoot, deps.dataDir);
+    const present = new Set(scan.files.map((file) => file.relPath));
+    const changed = scan.files.filter((file) => m.uploaded[file.relPath] !== file.hash).length;
+    const deleted = Object.keys(m.uploaded).filter((relPath) => !present.has(relPath) && !isUnreadable(scan, relPath)).length;
     return changed + deleted;
   }
 
@@ -440,23 +482,43 @@ export function createBackupService(deps: BackupDeps): BackupService {
       m.monthly = [];
       delete m.monthlyProgress;
     }
-    const files = scanBackupFiles(deps.notesRoot, deps.dataDir);
+    const scan = scanForBackup(deps.notesRoot, deps.dataDir);
+    const files = scan.files;
+    // 有读不出来的（data-002）：其余照常备份，备份完在状态里说明
+    const warning = scan.unreadable.length > 0 ? describeUnreadable(scan.unreadable) : null;
     const today = toLocalIso(now()).slice(0, 10);
     const month = today.slice(0, 7);
 
     const byPath = new Map(files.map((file) => [file.relPath, file]));
     const changed = files.filter((file) => m.uploaded[file.relPath] !== file.hash);
-    const deleted = Object.keys(m.uploaded).filter((relPath) => !byPath.has(relPath));
+    const deletedPaths = (): string[] =>
+      Object.keys(m.uploaded).filter((relPath) => !byPath.has(relPath) && !isUnreadable(scan, relPath));
+    const deleted = deletedPaths();
     const notes = files.filter((file) => !file.binary);
     const existingToday = m.snapshots.find((entry) => entry.day === today);
-    const todayDone = existingToday !== undefined && existingToday.complete !== false;
-    const monthDone = m.monthly.includes(month);
+    // 快照里缺的（拍快照时读不出来、或传到一半停了）：内容没变也要补进去
+    const missingToday = (entry: { files: string[] } | undefined): LocalFile[] => {
+      const have = new Set(entry?.files ?? []);
+      return notes.filter((file) => !have.has(file.relPath));
+    };
+    const todayDone =
+      existingToday !== undefined && existingToday.complete !== false && missingToday(existingToday).length === 0;
+    // 归档要完整：有读不出来的就等下次，这次不传也不算没做完
+    const monthPending = !m.monthly.includes(month) && scan.unreadable.length === 0;
 
     const st = state();
     st.lastAttemptAt = toLocalIso(now());
     writeJson(stateFile(deps.dataDir), st);
 
-    if (changed.length === 0 && deleted.length === 0 && todayDone && monthDone) {
+    if (scan.unreadable.includes("")) {
+      // 什么都没读到：别拍一份空快照，更不能把空的当成这个月的永久归档
+      st.lastError = warning;
+      st.resumeAt = null;
+      writeJson(stateFile(deps.dataDir), st);
+      throw new BackupError(warning ?? "", "NOTES_UNREADABLE", 500);
+    }
+
+    if (changed.length === 0 && deleted.length === 0 && todayDone && !monthPending) {
       const skipped: BackupResult = {
         ok: true,
         skipped: true,
@@ -466,7 +528,7 @@ export function createBackupService(deps: BackupDeps): BackupService {
         tookMs: Date.now() - started,
       };
       st.lastSuccessAt = toLocalIso(now());
-      st.lastError = null;
+      st.lastError = warning;
       st.resumeAt = null;
       writeJson(stateFile(deps.dataDir), st);
       return skipped;
@@ -478,30 +540,21 @@ export function createBackupService(deps: BackupDeps): BackupService {
     let todayEntry = existingToday;
     const remainingCount = (): number => {
       const latestLeft = files.filter((file) => m.uploaded[file.relPath] !== file.hash).length;
-      const deletesLeft = Object.keys(m.uploaded).filter((relPath) => !byPath.has(relPath)).length;
-      const snapDone = new Set(todayEntry?.files ?? []);
-      const snapLeft = todayEntry && todayEntry.complete !== false ? 0 : notes.filter((file) => !snapDone.has(file.relPath)).length;
+      const deletesLeft = deletedPaths().length;
+      const snapLeft = missingToday(todayEntry).length;
       const monthFiles = new Set(m.monthlyProgress?.month === month ? m.monthlyProgress.files : []);
-      const monthLeft = m.monthly.includes(month) ? 0 : notes.filter((file) => !monthFiles.has(file.relPath)).length;
+      const monthLeft =
+        !monthPending || m.monthly.includes(month) ? 0 : notes.filter((file) => !monthFiles.has(file.relPath)).length;
       return latestLeft + deletesLeft + snapLeft + monthLeft;
     };
 
     try {
       await webdav.ensureDir("latest");
       // 1. latest/ 最先传：这是最重要的一份
-      const inTodaySnapshot = new Set(todayEntry?.files ?? []);
       for (const file of changed) {
-        const raw = readForUpload(file);
-        await webdav.put(`latest/${file.relPath}`, raw);
+        await webdav.put(`latest/${file.relPath}`, readForUpload(file));
         m.uploaded[file.relPath] = file.hash;
         uploaded += 1;
-        // 今天的快照已经开了头：当天新增的笔记补进去（上午新建、下午写坏也能恢复）。
-        // 图片文件名带内容指纹、不会再变：只放 latest/，不进快照
-        if (!file.binary && todayEntry && !inTodaySnapshot.has(file.relPath)) {
-          await webdav.put(`snapshots/${today}/${file.relPath}`, raw);
-          inTodaySnapshot.add(file.relPath);
-          todayEntry.files.push(file.relPath);
-        }
       }
       for (const relPath of deleted) {
         await webdav.remove(`latest/${relPath}`);
@@ -509,24 +562,21 @@ export function createBackupService(deps: BackupDeps): BackupService {
         removed += 1;
       }
 
-      // 2. 每天第一次备份：全量快照，传一篇记一篇
+      // 2. 当天快照：每天第一次备份时全量传，传一篇记一篇。开了头之后已有的保持当天首次备份时的样子，
+      //    缺的随时补进去：当天新增的（上午新建、下午写坏也能恢复）、拍的时候读不出来的、上次传到一半的。
+      //    图片文件名带内容指纹、不会再变：只放 latest/，不进快照
       if (!todayEntry) {
         todayEntry = { day: today, files: [], complete: false };
         m.snapshots.push(todayEntry);
       }
-      if (todayEntry.complete === false) {
-        const done = new Set(todayEntry.files);
-        for (const file of notes) {
-          if (done.has(file.relPath)) continue;
-          await webdav.put(`snapshots/${today}/${file.relPath}`, fs.readFileSync(file.abs, "utf8"));
-          todayEntry.files.push(file.relPath);
-          done.add(file.relPath);
-        }
-        todayEntry.complete = true;
+      for (const file of missingToday(todayEntry)) {
+        await webdav.put(`snapshots/${today}/${file.relPath}`, readForUpload(file));
+        todayEntry.files.push(file.relPath);
       }
+      todayEntry.complete = true;
 
       // 3. 每月第一次备份：永久归档，同样传一篇记一篇
-      if (!m.monthly.includes(month)) {
+      if (monthPending) {
         if (m.monthlyProgress?.month !== month) m.monthlyProgress = { month, files: [] };
         const progress = m.monthlyProgress;
         const done = new Set(progress.files);
@@ -543,17 +593,17 @@ export function createBackupService(deps: BackupDeps): BackupService {
       // 4. 清理过期的日快照（月度归档不动）。额度用完就留到下次，清单里的条目不先删
       const cutoff = dayCutoff(cfg.keepDays);
       for (const entry of m.snapshots.filter((item) => item.day < cutoff)) {
-        const left = [...entry.files];
-        for (const relPath of left) {
+        for (const relPath of [...entry.files]) {
           try {
             await webdav.remove(`snapshots/${entry.day}/${relPath}`);
           } catch (err) {
             if (err instanceof WebdavError && (err.code === "BUDGET" || err.code === "RATE_LIMIT")) throw err;
-            // 其他清理失败不影响这次备份的结论，下次再试
+            // 其他清理失败不影响这次备份的结论；没删掉的留在清单里，下次再试（data-002）
+            continue;
           }
           entry.files = entry.files.filter((item) => item !== relPath);
         }
-        m.snapshots = m.snapshots.filter((item) => item !== entry);
+        if (entry.files.length === 0) m.snapshots = m.snapshots.filter((item) => item !== entry);
       }
 
       m.updatedAt = toLocalIso(now());
@@ -563,7 +613,7 @@ export function createBackupService(deps: BackupDeps): BackupService {
 
       const done = state();
       done.lastSuccessAt = toLocalIso(now());
-      done.lastError = null;
+      done.lastError = warning;
       done.lastAttemptAt = done.lastSuccessAt;
       done.resumeAt = null;
       writeJson(stateFile(deps.dataDir), done);
@@ -589,7 +639,7 @@ export function createBackupService(deps: BackupDeps): BackupService {
         const resumeAt =
           err.code === "BUDGET" && window.length > 0 ? Math.min(...window) + REQUEST_WINDOW_MS : nowMs + REQUEST_WINDOW_MS;
         after.resumeAt = resumeAt;
-        after.lastError = null;
+        after.lastError = warning;
         writeJson(stateFile(deps.dataDir), after);
         return {
           ok: true,
