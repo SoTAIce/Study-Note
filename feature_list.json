@@ -688,8 +688,14 @@
       "verification": [
         "pnpm test 全绿（接口测试全覆盖）"
       ],
-      "evidence": [],
-      "notes": "用户 2027-01-02 选择做 refactor-002；改动大，先写设计方案。 方案 docs/superpowers/specs/2027-01-02-split-api-design.md 等用户批准。"
+      "evidence": [
+        "2027-01-02 按方案 docs/superpowers/specs/2027-01-02-split-api-design.md 分步拆分，用脚本按原文切段搬运（只带用到的 import 和 ctx 字段，api.ts 原位置换成一行分派，匹配顺序不变）：第 1 步 context.ts + groups-routes（47bfd2a）；第 2 步 notes-routes（efb6972）；第 3 步 library-routes + files-routes（b373393）；第 4 步 ai-routes + backup-routes（cc73bf3）；第 5 步 agent-routes，api.ts 清掉用不到的 import（84d4e72）",
+        "行数：server/api.ts 1576 → 94；server/api/ 下最大 notes-routes 344、agent-routes 267、context 257、ai-routes 256、library-routes 186、files-routes 176、backup-routes 156、groups-routes 51，都不超过 400（功能清单目标）",
+        "createApi 的参数和返回值不变，main.ts、app.ts 和所有测试没改；各路由工厂在返回处理函数前只有从 ctx 取名字，没有副作用",
+        "每步 pnpm typecheck + 754 个单测（接口测试覆盖这些路由）全绿才提交；第 2、4、5 步另跑构建和 E2E 46 步全过",
+        "LANG=C.UTF-8 ./init.sh 全绿：754 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 46 步"
+      ],
+      "notes": "用户 2027-01-02 选择做 refactor-002；改动大，先写设计方案。 方案 docs/superpowers/specs/2027-01-02-split-api-design.md 等用户批准。 2027-01-02 用户批准方案，按 5 步做完。"
     },
     {
       "id": "style-001",

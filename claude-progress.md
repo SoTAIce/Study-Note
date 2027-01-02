@@ -6,8 +6,8 @@
 
 - 仓库根目录：`Study-Note/`
 - 标准启动 / 验证：`./init.sh`（依赖 → typecheck → test → build → e2e）
-- 最近一次全绿：2027-01-02，754 个单元/接口测试 + 四个基准 + E2E 46 步（test-002 之后，本机 E2E 连跑 6 遍全过）；GitHub Actions run 53290027945 Ubuntu + Windows 全绿，已并入 main
-- 优先级最高的未完成功能：backup-002（要真实坚果云验证）、refactor-002；ai-004 / 005 / 007 用户决定不做真实模型复测；PR #1（data-002）等用户决定；srs-002、blog-001 等用户决定
+- 最近一次全绿：2027-01-02，754 个单元/接口测试 + 四个基准 + E2E 46 步（refactor-002 之后，本机）；CI 结果见最新一节
+- 优先级最高的未完成功能：backup-002（要真实坚果云验证）；其后是排了期、用户说过暂时没需求的 test-001、repo-001、repo-002、sync-002、hist-002 等；ai-004 / 005 / 007 用户决定不做真实模型复测；PR #1（data-002）等用户决定；srs-002、blog-001 等用户决定
 - 当前阻塞：无
 
 ## 会话记录
@@ -515,3 +515,11 @@
 - 验证：修后 E2E 连跑 6 遍全过；`LANG=C.UTF-8 ./init.sh` 全绿。
 - 教训：同类问题（包含匹配、跨秒排序、读到上一个列表的残留）以后写 E2E 时要避开：找行用 rowByTitle，读异步结果要等到目标状态。
 - CI：run 53290027945 两个平台全绿；main 快进到 ee4111a，test-002 标 passing。
+
+### 会话 · 2027-01-02 · refactor-002 拆分 server/api.ts
+
+- 用户批准方案（docs/superpowers/specs/2027-01-02-split-api-design.md）后按 5 步拆：context + groups → notes → library + files → ai + backup → agent。
+- 写了个搬运脚本：按原文切段，只带用到的 import 和 ctx 字段，api.ts 原位置换成一行分派，所以匹配顺序不变。
+- api.ts 1576 → 94 行；server/api/ 下最大 344 行，都不超过 400。
+- 验证：每步 typecheck + 754 单测；第 2、4、5 步加构建和 E2E；`LANG=C.UTF-8 ./init.sh` 全绿。
+

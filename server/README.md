@@ -15,7 +15,9 @@ data/notes/*.md  ──(唯一真源)──►  store.ts  ──►  indexer.ts 
 | 文件 | 职责 | 改它时要注意 |
 |---|---|---|
 | `app.ts` | HTTP 闸门（Host / Origin / Content-Type 校验）、静态文件 | 安全闸门有测试 `tests/guard.test.ts`，不要放宽 |
-| `api.ts` | 全部 `/api/*` 路由 | 写笔记前 `indexer.ignoreNext()`，写完 `indexer.indexFile()` |
+| `api.ts` | `/api/*` 入口：建共用 context 和各路由，按顺序分派，统一把错误翻译成状态码（refactor-002 后 94 行） | 加新接口放进 `api/` 下对应资源的文件；同一前缀的几条要注意先后（如 `/notes/import` 在 `/notes/:id` 前） |
+| `api/context.ts` | 共用部分：`HttpError`、`readJson`、分页参数、找笔记、分组参数、重新索引（写笔记前 `indexer.ignoreNext()`，写完 `indexer.indexFile()`）、导出出口，以及复习 / 连读 / 模板 / 帮助这几个已有路由模块 | 各路由文件从 `ctx` 按原名取用 |
+| `api/notes-routes.ts` 等 | 按资源的路由：`notes`（笔记）、`library`（搜索 / 导出 / 反链 / 时间线 / 标签 / 推送通道）、`files`（回收站 / 附件 / 文件 / 捕获 / 索引）、`ai`（设置 / 右栏 AI / 规整 / 生成模板）、`agent`（AI 对话）、`backup`（备份）、`groups`（分组） | 每个导出 `createXxxRoutes(ctx)`，返回 true 表示已处理；错误往外抛给 api.ts |
 | `store.ts` | 笔记读写、原子写、冲突检测（baseHash）、回收站（清空 `emptyTrash`、超过 30 天自动清理 `purgeTrash`）、历史版本 | 所有写入都带 baseHash；整理动作（setGroup / setTemplate）不改 updated、不写历史；改已有笔记（save、恢复历史、从备份恢复）用 `parse.ts` 的 `rewriteFrontmatter` 只改变了的文件头键，应用不认识的键、块状 tags、顺序、换行风格原样保留（data-001），不要再用 `serializeNote` 整块重写已有文件 |
 | `history.ts` | 历史版本命名 / 解析 / 分层稀疏（纯函数） | 设计：`docs/superpowers/specs/2026-11-12-note-history-design.md` |
 | `parse.ts` | frontmatter 解析与序列化、标签/双链提取；只改文件头一行的 `patchFrontmatterGroup` / `patchFrontmatterTemplate`；`stripHtmlComments`（去 `<!-- -->`，代码里的不动、行号不变）；`rewriteFrontmatter` 保存时只改变了的键；文件头按顶格键分组读（块状列表 `tags:\n  - a` 认得出，缩进的嵌套键不顶替外层） | 与前端 `web/src/lib/markdown.ts` 的标签规则保持一致 |
