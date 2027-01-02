@@ -684,12 +684,12 @@
       "area": "refactor",
       "title": "拆分 server/api.ts 为按资源的路由文件",
       "user_visible_behavior": "行为不变，单文件不超过 400 行。",
-      "status": "not_started",
+      "status": "in_progress",
       "verification": [
         "pnpm test 全绿（接口测试全覆盖）"
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "用户 2027-01-02 选择做 refactor-002；改动大，先写设计方案。 方案 docs/superpowers/specs/2027-01-02-split-api-design.md 等用户批准。"
     },
     {
       "id": "style-001",
