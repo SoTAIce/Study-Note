@@ -123,6 +123,14 @@ function expect(cond, message) {
   if (!cond) throw new Error(message);
 }
 /**
+ * 左栏里标题「完全等于」title 的那一行（test-002）。不能用 .note-row + hasText：那是包含匹配，
+ * 「引用合并甲」也含「合并甲」，两篇跨过一秒创建时新的排前面，.first() 就点错了行（时过时不过）。
+ */
+function rowByTitle(page, title) {
+  const exact = new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+  return page.locator(".note-row", { has: page.locator(".note-row__text", { hasText: exact }) });
+}
+/**
  * 在 Node 这边轮询到条件成立（check 可以是 async）。
  * 注意：page.waitForFunction 遇到 async 判断函数不会等它的结果（Promise 本身算真，立刻返回），等落盘要用这个。
  */
@@ -1009,7 +1017,7 @@ try {
     expect(groupWidth < 96, `分组框应随内容变窄，实际 ${groupWidth}px`);
 
     // list-001：摘要保留行内代码文字，没有任务框和表格竖线
-    const excerptText = await page.locator(".note-row", { hasText: "界面巡检" }).locator(".note-row__excerpt").textContent();
+    const excerptText = await rowByTitle(page, "界面巡检").locator(".note-row__excerpt").textContent();
     expect(excerptText.includes("learning_rate"), `摘要应保留行内代码文字，实际「${excerptText}」`);
     expect(!/\[[ x]\]|\||---/.test(excerptText), `摘要不应有任务框 / 表格竖线，实际「${excerptText}」`);
     await page.screenshot({ path: path.join(artifacts, "16-ui-batch.png") });
@@ -1232,7 +1240,7 @@ try {
 
     // 点父分组：列表包含子项目里的笔记，并标出子项目名
     await parentRow.locator(".group-row__main").click();
-    const subNote = page.locator(".note-row", { hasText: "子项目里的笔记" });
+    const subNote = rowByTitle(page, "子项目里的笔记");
     await subNote.waitFor({ timeout: 5000 });
     expect((await subNote.locator(".note-row__group").innerText()).trim() === "looprun", "父分组列表里应标出子项目名");
     const inParent = (await api(`/api/notes?group=${encodeURIComponent("冒烟")}`)).items.map((n) => n.title);
@@ -2274,7 +2282,7 @@ try {
 
       // 右栏 AI 显示的是当前服务商，点它打开同一个服务商设置
       await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
-      await page.locator(".note-row", { hasText: "AI 局部修改" }).first().click();
+      await rowByTitle(page, "AI 局部修改").click();
       await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "AI 局部修改", null, { timeout: 5000 });
       const aiPanel = page.locator(".ai");
       if (!(await aiPanel.isVisible())) await page.keyboard.press("Control+j");
@@ -2335,7 +2343,7 @@ try {
 
       // 打开甲，在右栏点「整理这个分组」
       await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
-      await page.locator(".note-row", { hasText: "合并甲" }).first().click();
+      await rowByTitle(page, "合并甲").click();
       await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "合并甲", null, { timeout: 5000 });
       const aiPanel = page.locator(".ai");
       if (!(await aiPanel.isVisible())) await page.keyboard.press("Control+j");
@@ -2416,7 +2424,7 @@ try {
       const file = path.join(notesDir, created.relPath);
 
       await page.locator(".sidebar").getByRole("button", { name: /全部笔记/ }).first().click();
-      await page.locator(".note-row", { hasText: "自由整理测试" }).first().click();
+      await rowByTitle(page, "自由整理测试").click();
       await page.waitForFunction(() => document.querySelector(".editor__title")?.value === "自由整理测试", null, { timeout: 5000 });
       const aiPanel = page.locator(".ai");
       if (!(await aiPanel.isVisible())) await page.keyboard.press("Control+j");
@@ -2622,8 +2630,13 @@ try {
     await row.waitFor({ timeout: 10000 });
     await row.click();
     const list = page.locator(".sidebar__scroller");
-    await page.locator(".list-more__status").waitFor({ timeout: 10000 });
-    expect((await page.locator(".list-more__status").textContent()) === "已显示 200 / 共 230 篇", "第一页 200 篇，提示总数");
+    // 先等分组的列表加载好：「全部笔记」的列表刷新后底部也有一句「已显示 200 / 共 N 篇」，
+    // 点了分组马上读会读到它（test-002，时过时不过）
+    await page
+      .waitForFunction(() => document.querySelector(".list-more__status")?.textContent === "已显示 200 / 共 230 篇", null, { timeout: 10000 })
+      .catch(() => undefined);
+    const pagingStatus = await page.locator(".list-more__status").textContent();
+    expect(pagingStatus === "已显示 200 / 共 230 篇", `第一页 200 篇，提示总数：${pagingStatus}`);
     expect((await list.locator(".note-row").count()) === 200, "先只渲染 200 行");
     await page.screenshot({ path: path.join(artifacts, "43-list-paging.png") });
     // 左栏真正滚动的是 .sidebar__body（列表区本身不滚）
