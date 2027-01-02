@@ -619,7 +619,7 @@
       "area": "backup",
       "title": "备份请求批量化（先调研）",
       "user_visible_behavior": "首次全量备份在请求额度内完成，不会因为 600 次 / 30 分钟限制中断。",
-      "status": "in_progress",
+      "status": "passing",
       "verification": [
         "backup 测试：请求计数"
       ],
@@ -628,7 +628,8 @@
         "server/backup.ts：请求按滚动 30 分钟窗口计数（state.requests，重启后保留），额度 requestBudget 默认 550（20～10000）；到额度时请求不发出，停下并保存进度，返回 partial / remaining / resumeAt / stopReason，状态带 requestsUsed / requestBudget / resumeAt，lastError 不记；autoRun 停在半路时到 resumeAt 就接着传、不等满间隔；先传 latest/，当天快照（complete: false）和本月归档（monthlyProgress）传一篇记一篇；过期快照清理遇额度用完留到下次；没传完的快照不列进快照列表；测试连接 / 恢复读取计数但不拦。server/webdav.ts：503 + BlockedTemporarily / Too many requests 当成 RATE_LIMIT；新错误码 BUDGET",
         "前端：BackupPanel 设置里「每 30 分钟最多请求」（550 免费版推荐 / 1400 付费版），状态多一行「请求额度」（用了几次、停在半路时何时接着传），立即备份停在半路时提示原因、这次传了几篇、还剩多少、何时继续（lib/backup-budget.ts）；手册 11 章补了一段",
         "测试：backup-budget.test.ts 5 条（默认 550 与夹值；300 篇额度 550：第一个窗口正好 550 次且 latest 全部传完、窗口内不再发请求、重启后计数保留、30 分钟后接着传完且同一文件不传两遍、快照和归档各 300、之后没变化 0 请求；额度够时一次传完；503 BlockedTemporarily 停在半路不记错误、30 分钟后续传不重传；测试连接计数）；原有 backup / backup-http 20 条照过；lib/backup-budget.test.ts 3 条（文案、选项、前后端默认值一致）；E2E 新步骤：本机假 WebDAV + 额度 20，界面立即备份停在半路、提示与状态行正确、假 WebDAV 收到的请求 ≤ 20（截图 45-backup-budget.png）",
-        "LANG=C.UTF-8 ./init.sh 全绿：754 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 46 步"
+        "LANG=C.UTF-8 ./init.sh 全绿：754 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 46 步",
+        "GitHub Actions run 52931135560（ab96861）Ubuntu + Windows 全绿，两边日志都有额度 / 503 测试和 E2E「备份请求额度（backup-001）」（754 测试、E2E 46 步）；已快进并入 main"
       ],
       "notes": "用户 2026-12-31 选择做 backup-001，先调研。 2026-12-31 调研完成，方案 docs/superpowers/specs/2026-12-31-backup-request-budget-design.md 等用户批准：坚果云免费 600 / 付费 1500 次每 30 分钟；限流可能返回 503 BlockedTemporarily；现在首次备份约 3N 次请求，超过约 190 篇必被限流，快照 / 归档中断后从头重传。 用户 2026-12-31 批准方案。"
     },
@@ -652,14 +653,43 @@
       "priority": 16,
       "area": "refactor",
       "title": "拆分 App.tsx（保存 / 导航 / 分组 / 提示拆成 hooks）",
-      "user_visible_behavior": "行为不变，App.tsx 降到 500 行以内。",
-      "status": "not_started",
+      "user_visible_behavior": "行为不变；App.tsx 从 2313 行降到约 1300 行（原定 500 行以内，用户 2027-01-02 决定就此收尾、目标改为约 1300 行）。",
+      "status": "passing",
       "verification": [
         "pnpm test、pnpm e2e 全绿",
         "行为无变化"
       ],
-      "evidence": [],
-      "notes": ""
+      "evidence": [
+        "2027-01-01～02 按方案 docs/superpowers/specs/2026-12-31-split-app-design.md 分步拆分（全程用脚本按原文搬运，不手改逻辑）：第 1 步 useToast + useLists（cc3e1c9）；第 2 步 useEditor（92e500c）；第 3 步 useGroupActions，冲突处理并进 useEditor（30caf7a）；第 4 步 useLiveSync，自存版本记录与换篇恢复光标并进 useEditor（4067eac）；第 5 步 useShortcuts + useMdImport + useReadingNav（7e2aff9）；第 6 步部分：WelcomeScreen、AppBanners（b88f4c1）",
+        "App.tsx 2313 → 1283 行；web/src/app/ 下 9 个 hooks + 2 个组件文件 + types.ts。没有新增依赖、没有全局 store",
+        "每一步都跑 pnpm typecheck、754 个单测、pnpm build、E2E 两遍，全绿才提交；每步检查搬过去的代码没有误指向浏览器全局变量（screen、history、confirm 等）",
+        "中途处理：E2E 别名步骤在列表分页后可能落到第 2 页（perf-004 与 link-003 的测试交互，时过时不过），改成看不到就滚动加载；ai-002 步骤偶发超时在拆分前的提交 2737edf 上 6 次也复现 1 次，属原有问题，登记为 test-002",
+        "没做（用户决定就此收尾）：剩下的渲染（弹层、主区各屏、窄屏导航）和 AI 整篇替换 / 规整、新建页、导出、历史、回收站几组处理函数仍在 App.tsx",
+        "LANG=C.UTF-8 ./init.sh 全绿：754 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 46 步",
+        "GitHub Actions run 53286200787（c91c05f）Ubuntu + Windows 全绿（754 测试、E2E 46 步；纯重构，靠原有测试全过证明行为不变）；已快进并入 main"
+      ],
+      "notes": "用户 2026-12-31 选择做 refactor-001；改动大，先写设计方案。 方案 docs/superpowers/specs/2026-12-31-split-app-design.md 等用户批准。 2027-01-01 用户批准方案；已完成第 1～5 步和第 6 步的一部分（首页、三条浮层），App.tsx 2313 → 1283 行，每步 tsc + 754 单测 + 构建 + E2E 两遍全绿。按原方案做完第 6 步估计仍有 900～1000 行，达不到 500 行，等用户决定目标。 2027-01-02 用户选择「就此收尾」：不再继续拆到 500 行。"
+    },
+    {
+      "id": "test-002",
+      "area": "test",
+      "title": "E2E 偶发失败：ai-002 点错行、分页步骤读到上一个列表的提示",
+      "status": "in_progress",
+      "priority": 16.5,
+      "description": "scripts/e2e.mjs 的「AI 整理（ai-002）」步骤：点「全部笔记」后点「合并甲」行，等编辑页标题变成「合并甲」超时（5 秒）。前一步 ai-001 执行 AI 计划会改磁盘上的笔记，疑似和外部编辑同步 / 列表刷新的时序竞争（也可能是打开前 doSave 失败被拦下）。先查清是测试时序问题还是应用里真有「点了没打开」的情况，再修。",
+      "user_visible_behavior": "E2E 稳定通过；如果查出应用里确实偶发点了笔记没打开，也一并修掉。",
+      "verification": [
+        "查清原因并写进 evidence",
+        "E2E 连跑多次不再出现"
+      ],
+      "evidence": [
+        "2027-01-02 E2E 失败处理多打印失败时的页面状态（提示条、编辑页标题、保存状态、弹窗、当前行、行数），配合已有的 failure.png",
+        "ai-002 原因：左栏用 .note-row + hasText「合并甲」是包含匹配，「引用合并甲」也含这三个字；三篇跨秒创建时「引用合并甲」更新时间更新、排前面，.first() 点开了它。复现脚本：同一时刻创建 → 打开「合并甲」；隔 1.1 秒创建 → 打开「引用合并甲」（确定性复现）。应用本身打开的就是被点的那行，不存在「点了没打开」",
+        "修：新增 rowByTitle（按 .note-row__text 标题完全相等找行），ai-002 以及同样写法的另外 4 处（界面巡检、子项目里的笔记、AI 局部修改、自由整理测试）一并换掉；复现脚本里隔 1.1 秒也打开「合并甲」",
+        "验证中又暴露一处：分页步骤点分组后立刻读底部提示，会读到「全部笔记」列表的同一句提示。复现脚本：分组请求延迟 1 秒 → 旧写法读到「共 280 篇」，新写法等到「共 230 篇」（确定性复现）。修：等到提示变成分组列表的那句再断言，断言内容不变、失败信息带上实际文字",
+        "修后 E2E 连跑 6 遍全过；LANG=C.UTF-8 ./init.sh 全绿（754 测试、4 个基准、E2E 46 步）"
+      ],
+      "notes": "2027-01-01 refactor-001 第 3 步时发现：拆分后 5 次失败 1 次；在拆分前的提交 2737edf 上跑 6 次也失败 1 次，报错完全相同，属原有问题，不是拆分引入。 用户 2027-01-02 选择做 test-002。"
     },
     {
       "id": "refactor-002",
@@ -710,20 +740,21 @@
       "id": "test-002",
       "priority": 18.5,
       "area": "harness",
-      "title": "E2E 里 page.waitForFunction 用了 async 判断函数，等落盘其实没在等",
+      "title": "E2E 偶发失败：ai-002 点错行、分页步骤读到上一个列表的提示",
       "user_visible_behavior": "E2E 里「等文件存好」「等接口返回某状态」的检查真的会等到条件成立，失败时报出来。",
-      "status": "passing",
+      "status": "in_progress",
       "verification": [
         "scripts/e2e.mjs 里所有 async 判断函数的 waitForFunction 改成 Node 端轮询（until）或同步判断",
         "pnpm e2e 通过"
       ],
       "evidence": [
-        "2026-11-20 scripts/e2e.mjs 里剩下的 2 处 async 判断函数的 waitForFunction（「AI 插入 / 整篇替换后 Ctrl+Z」末尾等撤回后的正文落盘、「界面一批」等丢进 inbox/ 的文件出现在收件箱）改成 until() 在 Node 端轮询；当初记的「约 7 处」是把普通多行写法也数进去了，逐个看过其余 waitForFunction 都是同步判断",
-        "server/tests/e2e-script.test.ts：扫描 scripts/e2e.mjs，出现 waitForFunction(async …) 就失败，免得这种写法再回来",
-        "LANG=C.UTF-8 ./init.sh 全绿：628 个单元 / 接口测试 + 四个基准 + E2E 36 步（两处改成真的等之后照样通过）",
-        "GitHub Actions run 44651628102（提交 2a6b599）Ubuntu + Windows 全绿；已并入 main"
+        "2027-01-02 E2E 失败处理多打印失败时的页面状态（提示条、编辑页标题、保存状态、弹窗、当前行、行数），配合已有的 failure.png",
+        "ai-002 原因：左栏用 .note-row + hasText「合并甲」是包含匹配，「引用合并甲」也含这三个字；三篇跨秒创建时「引用合并甲」更新时间更新、排前面，.first() 点开了它。复现脚本：同一时刻创建 → 打开「合并甲」；隔 1.1 秒创建 → 打开「引用合并甲」（确定性复现）。应用本身打开的就是被点的那行，不存在「点了没打开」",
+        "修：新增 rowByTitle（按 .note-row__text 标题完全相等找行），ai-002 以及同样写法的另外 4 处（界面巡检、子项目里的笔记、AI 局部修改、自由整理测试）一并换掉；复现脚本里隔 1.1 秒也打开「合并甲」",
+        "验证中又暴露一处：分页步骤点分组后立刻读底部提示，会读到「全部笔记」列表的同一句提示。复现脚本：分组请求延迟 1 秒 → 旧写法读到「共 280 篇」，新写法等到「共 230 篇」（确定性复现）。修：等到提示变成分组列表的那句再断言，断言内容不变、失败信息带上实际文字",
+        "修后 E2E 连跑 6 遍全过；LANG=C.UTF-8 ./init.sh 全绿（754 测试、4 个基准、E2E 46 步）"
       ],
-      "notes": "2026-11-19 写 tpl-002 的 E2E 时发现：Playwright 的 waitForFunction 遇到 async 判断函数，Promise 本身算真值立刻返回（实测设 1.5 秒后才成立的条件，43ms 就返回）。现有约 7 处（如「AI 插入 / 整篇替换后 Ctrl+Z」步骤末尾等磁盘内容）因此是空等，靠后面的步骤碰巧没出错。新写的 tpl-002 步骤已用 until() 轮询。"
+      "notes": "2026-11-19 写 tpl-002 的 E2E 时发现：Playwright 的 waitForFunction 遇到 async 判断函数，Promise 本身算真值立刻返回（实测设 1.5 秒后才成立的条件，43ms 就返回）。现有约 7 处（如「AI 插入 / 整篇替换后 Ctrl+Z」步骤末尾等磁盘内容）因此是空等，靠后面的步骤碰巧没出错。新写的 tpl-002 步骤已用 until() 轮询。 用户 2027-01-02 选择做 test-002。"
     },
     {
       "id": "repo-001",
