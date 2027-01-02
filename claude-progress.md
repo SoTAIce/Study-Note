@@ -6,8 +6,8 @@
 
 - 仓库根目录：`Study-Note/`
 - 标准启动 / 验证：`./init.sh`（依赖 → typecheck → test → build → e2e）
-- 最近一次全绿：2026-12-31，754 个单元/接口测试 + 四个基准 + E2E 46 步（backup-001 之后）；GitHub Actions run 52931135560 Ubuntu + Windows 全绿，已并入 main
-- 优先级最高的未完成功能：backup-002（要真实坚果云验证）、refactor-001；ai-004 / 005 / 007 用户决定不做真实模型复测；PR #1（data-002）等用户决定；srs-002、blog-001 等用户决定
+- 最近一次全绿：2027-01-02，754 个单元/接口测试 + 四个基准 + E2E 46 步（refactor-001 之后，本机）；CI 结果见最新一节
+- 优先级最高的未完成功能：backup-002（要真实坚果云验证）、test-002（E2E 偶发超时）、refactor-002；ai-004 / 005 / 007 用户决定不做真实模型复测；PR #1（data-002）等用户决定；srs-002、blog-001 等用户决定
 - 当前阻塞：无
 
 ## 会话记录
@@ -497,3 +497,12 @@
 - 新登记 backup-002（COPY 整目录，要真实坚果云验证）。
 - 验证：`LANG=C.UTF-8 ./init.sh` 全绿（754 测试、四个基准、E2E 46 步）。
 - CI：run 52931135560 两个平台全绿，日志核对过额度 / 503 测试和 E2E 新步骤；main 快进到 ab96861，backup-001 标 passing。
+
+### 会话 · 2027-01-01～02 · refactor-001 拆分 App.tsx
+
+- 用户批准方案（docs/superpowers/specs/2026-12-31-split-app-design.md）后分步拆：useToast / useLists → useEditor → useGroupActions（冲突处理并进 useEditor）→ useLiveSync → useShortcuts / useMdImport / useReadingNav → WelcomeScreen / AppBanners。全程用脚本按原文搬运。
+- 每步 typecheck + 754 单测 + 构建 + E2E 两遍全绿才提交；每步查搬过去的代码没误指向浏览器全局变量。
+- 发现：E2E 别名步骤在分页后可能落到第 2 页（改成滚动加载）；ai-002 步骤偶发超时在拆分前同样复现，登记 test-002。
+- 做完第 6 步的一部分时估算按原方案到不了 500 行，报告用户；用户决定就此收尾，App.tsx 2313 → 1283 行。
+- 验证：`LANG=C.UTF-8 ./init.sh` 全绿（754 测试、四个基准、E2E 46 步）。
+

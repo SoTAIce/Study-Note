@@ -639,14 +639,21 @@
       "priority": 16,
       "area": "refactor",
       "title": "拆分 App.tsx（保存 / 导航 / 分组 / 提示拆成 hooks）",
-      "user_visible_behavior": "行为不变，App.tsx 降到 500 行以内。",
+      "user_visible_behavior": "行为不变；App.tsx 从 2313 行降到约 1300 行（原定 500 行以内，用户 2027-01-02 决定就此收尾、目标改为约 1300 行）。",
       "status": "in_progress",
       "verification": [
         "pnpm test、pnpm e2e 全绿",
         "行为无变化"
       ],
-      "evidence": [],
-      "notes": "用户 2026-12-31 选择做 refactor-001；改动大，先写设计方案。 方案 docs/superpowers/specs/2026-12-31-split-app-design.md 等用户批准。 2027-01-01 用户批准方案；已完成第 1～5 步和第 6 步的一部分（首页、三条浮层），App.tsx 2313 → 1283 行，每步 tsc + 754 单测 + 构建 + E2E 两遍全绿。按原方案做完第 6 步估计仍有 900～1000 行，达不到 500 行，等用户决定目标。"
+      "evidence": [
+        "2027-01-01～02 按方案 docs/superpowers/specs/2026-12-31-split-app-design.md 分步拆分（全程用脚本按原文搬运，不手改逻辑）：第 1 步 useToast + useLists（cc3e1c9）；第 2 步 useEditor（92e500c）；第 3 步 useGroupActions，冲突处理并进 useEditor（30caf7a）；第 4 步 useLiveSync，自存版本记录与换篇恢复光标并进 useEditor（4067eac）；第 5 步 useShortcuts + useMdImport + useReadingNav（7e2aff9）；第 6 步部分：WelcomeScreen、AppBanners（b88f4c1）",
+        "App.tsx 2313 → 1283 行；web/src/app/ 下 9 个 hooks + 2 个组件文件 + types.ts。没有新增依赖、没有全局 store",
+        "每一步都跑 pnpm typecheck、754 个单测、pnpm build、E2E 两遍，全绿才提交；每步检查搬过去的代码没有误指向浏览器全局变量（screen、history、confirm 等）",
+        "中途处理：E2E 别名步骤在列表分页后可能落到第 2 页（perf-004 与 link-003 的测试交互，时过时不过），改成看不到就滚动加载；ai-002 步骤偶发超时在拆分前的提交 2737edf 上 6 次也复现 1 次，属原有问题，登记为 test-002",
+        "没做（用户决定就此收尾）：剩下的渲染（弹层、主区各屏、窄屏导航）和 AI 整篇替换 / 规整、新建页、导出、历史、回收站几组处理函数仍在 App.tsx",
+        "LANG=C.UTF-8 ./init.sh 全绿：754 个单元 / 接口测试、类型检查、构建、4 个基准、E2E 46 步"
+      ],
+      "notes": "用户 2026-12-31 选择做 refactor-001；改动大，先写设计方案。 方案 docs/superpowers/specs/2026-12-31-split-app-design.md 等用户批准。 2027-01-01 用户批准方案；已完成第 1～5 步和第 6 步的一部分（首页、三条浮层），App.tsx 2313 → 1283 行，每步 tsc + 754 单测 + 构建 + E2E 两遍全绿。按原方案做完第 6 步估计仍有 900～1000 行，达不到 500 行，等用户决定目标。 2027-01-02 用户选择「就此收尾」：不再继续拆到 500 行。"
     },
     {
       "id": "test-002",
